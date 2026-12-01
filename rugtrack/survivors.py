@@ -52,6 +52,10 @@ def select(tok, trades, lab, past, cfg: SurvCfg):
     t = tok["created_ts"] + cfg.observe
     if not any(tr["side"] != "create" for tr in trades):
         return None, "aucun trade enregistré"
+    tracked = tok.get("tracked_until")
+    if tracked is not None and tracked < t + cfg.reaction + cfg.max_hold:
+        # le collecteur a arrêté de suivre ce token avant la fin possible du trade
+        return None, "suivi trop court"
     if cfg.blacklist_ruggers and any(l["rug"] for l in past):
         return None, "rugger connu"
     if lab["dump_ts"] is not None and lab["dump_ts"] <= t:

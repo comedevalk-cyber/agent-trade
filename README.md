@@ -40,6 +40,20 @@ Module Bitcoin seul : `.venv/bin/python -m rugtrack.btc`
   export PUMPPORTAL_API_KEY=...   # ne jamais committer la clé
   ```
 
+**Suivi en deux phases**, pour limiter le coût (0,01 SOL par tranche de 10 000 messages de trades) :
+1. **Tri** : chaque nouveau token est suivi pendant 3 min (`--screen-minutes`).
+2. **Suivi long** : jusqu'à 30 min (`--minutes`), seulement pour les tokens qui sont dans l'un de ces cas :
+   - ils ont atteint x1,2 (`--keep-mult`) avec au moins 8 acheteurs distincts (`--keep-buyers`) ;
+   - leur créateur a déjà lancé un autre token.
+
+   Les autres sont désabonnés.
+
+La colonne `tokens.tracked_until` indique jusqu'où les trades d'un token sont complets. Le backtest
+« survivants » écarte les tokens dont le suivi s'arrête trop tôt. Le journal affiche le coût estimé.
+
+À noter : le *premier* lancement d'un futur rugger peut être écarté au tri s'il ne monte pas. Son rug
+éventuel après 3 min n'est alors pas vu. Ses lancements suivants sont, eux, suivis en entier.
+
 Les données vont dans `data/pumpfun.db` (SQLite). Il faut laisser tourner plusieurs jours
 pour avoir assez de récidives.
 

@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     created_ts       REAL NOT NULL,      -- heure de réception locale (epoch s)
     initial_buy_sol  REAL,
     initial_buy_tok  REAL,
-    initial_mcap_sol REAL
+    initial_mcap_sol REAL,
+    tracked_until    REAL                -- fin du suivi des trades (NULL = inconnu)
 );
 CREATE TABLE IF NOT EXISTS trades (
     signature     TEXT PRIMARY KEY,
@@ -41,15 +42,23 @@ def connect(path=DEFAULT_DB) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tokens)")}
+    if "tracked_until" not in cols:  # migration des bases créées avant cette colonne
+        con.execute("ALTER TABLE tokens ADD COLUMN tracked_until REAL")
     return con
 
 
 def insert_token(con, t: dict):
     con.execute(
-        """INSERT OR IGNORE INTO tokens VALUES
-           (:mint,:creator,:name,:symbol,:uri,:created_ts,:initial_buy_sol,:initial_buy_tok,:initial_mcap_sol)""",
-        t,
+        """INSERT OR IGNORE INTO tokens
+           (mint, creator, name, symbol, uri, created_ts, initial_buy_sol, initial_buy_tok, initial_mcap_sol, tracked_until)
+           VALUES (:mint,:creator,:name,:symbol,:uri,:created_ts,:initial_buy_sol,:initial_buy_tok,:initial_mcap_sol,:tracked_until)""",
+        {"tracked_until": None, **t},
     )
+
+
+def set_tracked_until(con, mint, ts):
+    con.execute("UPDATE tokens SET tracked_until=? WHERE mint=?", (ts, mint))
 
 
 def insert_trade(con, tr: dict):
