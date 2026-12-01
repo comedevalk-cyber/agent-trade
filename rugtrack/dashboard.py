@@ -32,9 +32,18 @@ _market_cache = {"t": 0, "data": None}
 def pid_alive(pid_file):
     try:
         pid = int(pid_file.read_text().strip())
+    except (FileNotFoundError, ValueError):
+        return None
+    try:  # processus lancé par l'interface : on le récupère s'il est terminé (pas de zombie)
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return None
+    except ChildProcessError:
+        pass  # pas un enfant de l'interface (lancé ailleurs)
+    try:
         os.kill(pid, 0)
         return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
+    except (ProcessLookupError, PermissionError):
         return None
 
 

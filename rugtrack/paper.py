@@ -22,6 +22,7 @@ Usage :  .venv/bin/python -m rugtrack.paper [--interval 60]     (Ctrl+C pour arr
 import argparse
 import json
 import logging
+import os
 import signal
 import time
 from dataclasses import asdict, dataclass
@@ -170,24 +171,38 @@ def main():
     p.add_argument("--once", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    stop = {"v": False}
-    signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
-    while True:
-        try:
-            state, events = tick()
-            for e in events:
-                log.info(e)
-            s = summary(state)
-            log.info("capital %.2f € (%+.1f %%) | positions %d | trades clos %d",
-                     s["equity"], s["return"] * 100, s["open"], s["closed"])
-        except Exception as e:  # réseau indisponible : on réessaie au prochain passage
-            log.warning("passage ignoré : %s", e)
-        if a.once or stop["v"]:
-            break
-        try:
-            time.sleep(a.interval)
-        except KeyboardInterrupt:
-            break
+    stop = {"sig": None}
+
+    def on_signal(signum, _frame):
+        stop["sig"] = signal.Signals(signum).name
+        log.info("signal %s reçu, arrêt après ce passage", stop["sig"])
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+    log.info("simulation démarrée (pid %d, un passage toutes les %.0f s)", os.getpid(), a.interval)
+    try:
+        while True:
+            try:
+                state, events = tick()
+                for e in events:
+                    log.info(e)
+                s = summary(state)
+                log.info("capital %.2f € (%+.1f %%) | positions %d | trades clos %d",
+                         s["equity"], s["return"] * 100, s["open"], s["closed"])
+            except Exception as e:  # réseau indisponible, réponse inattendue : on réessaie au prochain passage
+                log.warning("passage ignoré : %s: %s", type(e).__name__, e)
+            if a.once or stop["sig"]:
+                break
+            deadline = time.time() + a.interval
+            while time.time() < deadline and not stop["sig"]:
+                time.sleep(1)
+            if stop["sig"]:
+                break
+    except BaseException:
+        log.exception("arrêt sur erreur inattendue")
+        raise
+    finally:
+        log.info("simulation arrêtée (%s)", stop["sig"] or "fin normale")
 
 
 if __name__ == "__main__":
