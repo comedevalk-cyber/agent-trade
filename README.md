@@ -1,10 +1,19 @@
-# Agent_trade : suivre les ruggers récidivistes sur pump.fun
+# Agent Trade
 
-Objectif : repérer les créateurs qui lancent et dump des tokens en série, mesurer
-leur routine (délai avant dump, pic atteint), puis tester si l'on peut entrer juste
-après le lancement et sortir **avant** leur vente.
-
+Outils de recherche et de backtest pour les memecoins Solana (pump.fun) et le Bitcoin.
 Rien ici n'envoie de transaction : on collecte, on analyse et on backteste.
+
+| Module | Rôle |
+|---|---|
+| `rugtrack.collector` | Collecte en temps réel des tokens pump.fun et de leurs trades (PumpPortal), avec un suivi en deux phases pour limiter le coût |
+| `rugtrack.analyze` | Détection des rugs et profil des créateurs : lanceurs en série, ruggers récidivistes, délai avant dump |
+| `rugtrack.backtest` | Stratégie **ruggers** : entrer juste après le lancement d'un rugger récidiviste et sortir avant son dump |
+| `rugtrack.survivors` | Stratégie **survivants** : acheter les tokens qui tiennent leurs premières minutes, avec take-profit, stop et stop suiveur |
+| `rugtrack.btc` | Bitcoin : données Kraken, six stratégies backtestées (tendance, ciblage de volatilité, RSI…), DCA, funding |
+| `rugtrack.dashboard` | Interface web locale qui réunit tout (http://localhost:8765) |
+
+Tous les backtests sont *walk-forward* : ils n'utilisent jamais d'information future. Frais, slippage et
+coûts de transaction sont déduits.
 
 ## Installation
 
