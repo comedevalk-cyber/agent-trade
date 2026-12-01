@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Trade</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #14171f; --muted: #626b7a; --line: #e2e5ea;
+  --accent: #3b5bdb; --good: #2b8a3e; --bad: #c92a2a; --warn: #e67700;
+  --s1: #3b5bdb; --s2: #e8590c; --s3: #2b8a3e; --s4: #ae3ec9; --s5: #0c8599; --s6: #868e96;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --panel: #171a21; --ink: #e7e9ee; --muted: #9aa3b2; --line: #2a2f3a;
+    --accent: #748ffc; --good: #51cf66; --bad: #ff6b6b; --warn: #ffa94d;
+    --s1: #748ffc; --s2: #ff922b; --s3: #51cf66; --s4: #da77f2; --s5: #3bc9db; --s6: #adb5bd;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; border-bottom: 1px solid var(--line);
+  background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
+nav button { border: 0; background: none; color: var(--muted); padding: 6px 12px; border-radius: 6px;
+  font: inherit; cursor: pointer; }
+nav button.on { background: var(--bg); color: var(--ink); font-weight: 600; }
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 60px; }
+section { display: none; } section.on { display: block; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.card h2 { font-size: 14px; margin: 0 0 10px; }
+.kpi .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi .l { color: var(--muted); font-size: 12px; }
+.row { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; margin-bottom: 18px; }
+@media (max-width: 860px) { .row { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+td.n, th.n { text-align: right; }
+.scroll { overflow-x: auto; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.pos { color: var(--good); } .neg { color: var(--bad); } .muted { color: var(--muted); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+.pill.on { color: var(--good); border-color: var(--good); } .pill.off { color: var(--bad); border-color: var(--bad); }
+button.act { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px;
+  padding: 6px 12px; font: inherit; cursor: pointer; }
+button.act.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; margin: 0; }
+.note { background: var(--bg); border-left: 3px solid var(--warn); padding: 8px 12px; border-radius: 4px; color: var(--muted); margin: 0 0 14px; }
+form.params { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+form.params label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+form.params input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--muted); font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.strat h3 { font-size: 14px; margin: 14px 0 4px; } .strat p { margin: 0 0 6px; color: var(--muted); }
+.strat ul { margin: 4px 0 8px; padding-left: 18px; color: var(--muted); }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Trade</h1>
+  <nav>
+    <button data-tab="overview" class="on">Vue d'ensemble</button>
+    <button data-tab="meme">Memecoins</button>
+    <button data-tab="btc">Bitcoin</button>
+    <button data-tab="strat">Stratégies</button>
+  </nav>
+  <span class="muted" id="clock" style="margin-left:auto"></span>
+</header>
+<main>
+
+<!-- VUE D'ENSEMBLE -->
+<section id="overview" class="on">
+  <div class="grid">
+    <div class="card kpi"><div class="l">Collecteur pump.fun</div><div class="v" id="o-coll">…</div></div>
+    <div class="card kpi"><div class="l">Tokens (dernière heure)</div><div class="v" id="o-1h">…</div></div>
+    <div class="card kpi"><div class="l">Créateurs en série (≥ 2)</div><div class="v" id="o-serial">…</div></div>
+    <div class="card kpi"><div class="l">BTC</div><div class="v" id="o-btc">…</div></div>
+    <div class="card kpi"><div class="l">BTC vs SMA200</div><div class="v" id="o-trend">…</div></div>
+    <div class="card kpi"><div class="l">Funding perp (annualisé)</div><div class="v" id="o-fund">…</div></div>
+  </div>
+  <div class="row">
+    <div class="card"><h2>Bitcoin : prix, SMA50, SMA200</h2><div id="o-chart"></div></div>
+    <div class="card"><h2>Derniers tokens lancés</h2><div class="scroll"><table id="o-tokens"></table></div></div>
+  </div>
+</section>
+
+<!-- MEMECOINS -->
+<section id="meme">
+  <p class="note" id="m-keynote" hidden>Sans clé PumpPortal (<span class="mono">PUMPPORTAL_API_KEY</span>), seules les créations
+    sont enregistrées : la détection des rugs et le backtest restent vides. La clé doit être approvisionnée d'au moins 0,02 SOL.</p>
+  <div class="grid">
+    <div class="card kpi"><div class="l">Tokens enregistrés</div><div class="v" id="m-tok">…</div></div>
+    <div class="card kpi"><div class="l">Trades enregistrés</div><div class="v" id="m-tr">…</div></div>
+    <div class="card kpi"><div class="l">Créateurs distincts</div><div class="v" id="m-cr">…</div></div>
+    <div class="card kpi"><div class="l">Rythme (10 min)</div><div class="v" id="m-rate">…</div></div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>Collecteur <span id="m-pill" class="pill">…</span></h2>
+      <p style="margin:0 0 10px">
+        <button class="act primary" id="btn-start">Démarrer</button>
+        <button class="act" id="btn-stop">Arrêter</button>
+      </p>
+      <pre id="m-log"></pre>
+    </div>
+    <div class="card"><h2>Créateurs en série</h2><div class="scroll"><table id="m-serial"></table></div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px"><h2>Ruggers récidivistes</h2><div class="scroll"><table id="m-ruggers"></table></div></div>
+  <div class="card">
+    <h2>Backtest : suivre les ruggers</h2>
+    <form class="params" id="bt-form">
+      <label>Rugs minimum<input name="min_rugs" type="number" value="2" min="1"></label>
+      <label>Taux de rug minimum<input name="min_rug_rate" type="number" value="0.7" step="0.05"></label>
+      <label>Délai d'entrée (s)<input name="entry_delay" type="number" value="2" step="0.5"></label>
+      <label>Take-profit (x)<input name="tp" type="number" value="1.5" step="0.1"></label>
+      <label>Sortie à x du délai min<input name="time_frac" type="number" value="0.6" step="0.05"></label>
+      <label>Latence de réaction (s)<input name="reaction" type="number" value="1.5" step="0.5"></label>
+      <label>Frais par côté<input name="fee" type="number" value="0.0125" step="0.0005"></label>
+      <label>Slippage par côté<input name="slippage" type="number" value="0.03" step="0.005"></label>
+      <label>Mise (SOL)<input name="size_sol" type="number" value="0.2" step="0.05"></label>
+    </form>
+    <button class="act primary" id="bt-run">Lancer le backtest</button>
+    <pre id="bt-out" style="margin-top:12px">—</pre>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h2>Backtest : survivants (inspirée de @claude.crypto)</h2>
+    <p class="muted" style="margin:0 0 10px">On observe chaque token pendant quelques minutes, on achète ceux qui montent sans que le dev
+      ni les insiders aient vendu, avec 10 % du capital par position, un objectif x3, un stop et un stop suiveur.
+      Les créateurs déjà vus en train de rug sont exclus.</p>
+    <form class="params" id="sv-form">
+      <label>Observation (s)<input name="observe" type="number" value="120" step="10"></label>
+      <label>Hausse minimum (x)<input name="min_mult" type="number" value="1.3" step="0.1"></label>
+      <label>Acheteurs minimum<input name="min_buyers" type="number" value="10" min="0"></label>
+      <label>Take-profit (x)<input name="tp" type="number" value="3" step="0.1"></label>
+      <label>Stop-loss<input name="stop" type="number" value="0.3" step="0.05"></label>
+      <label>Stop suiveur activé à (x)<input name="trail_arm" type="number" value="1.5" step="0.1"></label>
+      <label>Recul du stop suiveur<input name="trail_drop" type="number" value="0.25" step="0.05"></label>
+      <label>Durée max (s)<input name="max_hold" type="number" value="1500" step="60"></label>
+      <label>Capital (SOL)<input name="capital_sol" type="number" value="1" step="0.1"></label>
+      <label>Part par position<input name="position_frac" type="number" value="0.1" step="0.01"></label>
+      <label>Positions max<input name="max_positions" type="number" value="10" min="1"></label>
+      <label>Frais par côté<input name="fee" type="number" value="0.0125" step="0.0005"></label>
+      <label>Slippage par côté<input name="slippage" type="number" value="0.03" step="0.005"></label>
+    </form>
+    <button class="act primary" id="sv-run">Lancer le backtest</button>
+    <pre id="sv-out" style="margin-top:12px">—</pre>
+    <div id="sv-curve" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<!-- BITCOIN -->
+<section id="btc">
+  <p class="note" id="b-period"></p>
+  <div class="grid">
+    <div class="card kpi"><div class="l">Prix</div><div class="v" id="b-price">…</div></div>
+    <div class="card kpi"><div class="l">7 j / 30 j</div><div class="v" id="b-chg">…</div></div>
+    <div class="card kpi"><div class="l">Depuis le plus haut (période)</div><div class="v" id="b-dd">…</div></div>
+    <div class="card kpi"><div class="l">RSI 14</div><div class="v" id="b-rsi">…</div></div>
+    <div class="card kpi"><div class="l">Volatilité 30 j (annualisée)</div><div class="v" id="b-vol">…</div></div>
+    <div class="card kpi"><div class="l">Funding perp Kraken</div><div class="v" id="b-fund">…</div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px"><h2>Courbes de capital (1 = départ)</h2><div id="b-equity"></div></div>
+  <div class="card" style="margin-bottom:18px">
+    <h2>Comparaison des stratégies</h2>
+    <div class="scroll"><table id="b-table"></table></div>
+    <p class="muted" style="margin:10px 0 0;font-size:12px">« Exposition du signal » = position que la règle prendrait demain (0 = cash, 1 = 100 % BTC).
+      C'est l'état mécanique de chaque règle, pas une recommandation.</p>
+  </div>
+  <div class="card"><h2>DCA hebdomadaire vs achat unique</h2><div id="b-dca"></div></div>
+</section>
+
+<!-- STRATEGIES -->
+<section id="strat">
+  <p class="note">Synthèse de recherches web faites le 1er décembre 2026. La plupart des sources sont des blogs de vendeurs de bots :
+    leurs chiffres de performance ne sont pas vérifiés. Ce n'est pas un conseil en investissement.</p>
+  <div class="row">
+    <div class="card strat">
+      <h2>Memecoins Solana</h2>
+      <h3>Copy trading de wallets</h3>
+      <p>La stratégie la plus répandue chez les particuliers (GMGN, Trojan, Maestro…). Tout dépend du choix des wallets.</p>
+      <ul><li>Les wallets copiés savent qu'ils le sont et peuvent revendre sur leurs copieurs.</li>
+        <li>Exécutions manquées pendant les pics de volatilité.</li></ul>
+      <h3>Sniping au bloc 0 et bundles</h3>
+      <p>Une course à la latence (Jito, RPC privés) dominée par des bots professionnels.</p>
+      <ul><li><b>Changement au 4 décembre 2026 :</b> pump.fun prélève des frais sur les trades du bloc de création,
+        sauf pour le wallet principal du dev. Le sniping et le bundling depuis des wallets secondaires deviennent plus chers.</li></ul>
+      <h3>Momentum après migration + filtres anti-rug</h3>
+      <p>Entrer sur les tokens qui gradués avec volume et holders croissants, en filtrant mint/freeze authority, concentration des holders et wallets liés.</p>
+      <h3>Suivre les ruggers récidivistes (ce projet)</h3>
+      <p>La recherche (jeu de données MemeTrans) regroupe les comptes coordonnés par bundle Jito et par adresse de financement :
+        c'est la prochaine étape pour suivre les ruggers qui changent de wallet.</p>
+      <ul><li>Les frais Block0 rendent les bundles plus chers, mais pas le wallet principal du dev, que notre détecteur surveille.</li>
+        <li>Notre entrée à 2 s n'est normalement pas dans le bloc 0 (un bloc ≈ 0,4 s).</li></ul>
+      <h3>Contexte du marché</h3>
+      <ul><li>pump.fun : 92 % des lancements de memecoins tous réseaux confondus.</li>
+        <li>Frais de pump.fun en novembre 2026 : −38 % sur un mois, l'activité ralentit.</li>
+        <li>Frais de la bonding curve : 1,25 % par trade.</li></ul>
+    </div>
+    <div class="card strat">
+      <h2>Bitcoin</h2>
+      <h3>DCA / achat et conservation</h3>
+      <p>Le plus simple et le moins coûteux. Le DCA lisse le prix d'entrée, mais subit pleinement les baisses.</p>
+      <h3>Suivi de tendance (SMA200, croisements)</h3>
+      <p>But principal : réduire les drawdowns. Les sources affirment un rendement comparable au buy &amp; hold avec 30 à 50 %
+        de drawdown en moins, sans citer d'étude vérifiable. Testé dans l'onglet Bitcoin.</p>
+      <h3>Ciblage de volatilité</h3>
+      <p>Réduire l'exposition quand la volatilité réalisée monte. Souvent combiné au suivi de tendance.</p>
+      <h3>Cash-and-carry (basis / funding)</h3>
+      <p>Acheter le spot et vendre le future ou le perpétuel pour encaisser la prime. Le rendement s'est fortement comprimé :
+        d'environ 20 à 40 % annualisé début 2024 à environ 3 à 5 % en 2026, sous le rendement des bons du Trésor US en novembre 2026.
+        Le funding peut devenir négatif.</p>
+      <h3>Flux des ETF spot</h3>
+      <p>Suivis de près par le marché, mais leur pouvoir prédictif est contesté : les flux alternent d'une semaine à l'autre.</p>
+      <h3>Retour à la moyenne (RSI)</h3>
+      <p>Acheter les survente, revendre au rebond. Fonctionne en marché latéral, souffre en tendance baissière.</p>
+    </div>
+  </div>
+  <div class="card strat"><h2>Sources</h2>
+    <ul>
+      <li><a href="https://www.tokenpost.com/news/business/62594" target="_blank">TokenPost : frais Block0 de pump.fun au 4 décembre</a></li>
+      <li><a href="https://www.kucoin.com/news/flash/pump-fun-to-charge-fees-on-block0-trades-to-combat-meme-coin-sniping" target="_blank">KuCoin : frais sur les trades du bloc 0</a></li>
+      <li><a href="https://www.tokenpost.com/news/investing/54556" target="_blank">TokenPost : 92 % des lancements sur pump.fun</a></li>
+      <li><a href="https://www.tokenpost.com/news/insights/63816" target="_blank">TokenPost : frais du launchpad en baisse de 35 %</a></li>
+      <li><a href="https://www.crypto-news-flash.com/pump-price-eyes-breakout-as-pump-fun-targets-snipers/" target="_blank">Crypto News Flash : frais de novembre</a></li>
+      <li><a href="https://coincodecap.com/10-best-sniper-bots-for-solana-memecoins" target="_blank">CoinCodeCap : bots de sniping (novembre 2026)</a></li>
+      <li><a href="https://reapersniper.io/blog/how-to-snipe-memecoins-solana-pumpfun" target="_blank">Guide de sniping pump.fun 2026 (vendeur)</a></li>
+      <li><a href="https://arxiv.org/html/2602.13480v1" target="_blank">MemeTrans : jeu de données des lancements à risque sur Solana</a></li>
+      <li><a href="https://arxiv.org/html/2608.20271v1" target="_blank">Catching the Rug : prédiction précoce des rugs</a></li>
+      <li><a href="https://www.kucoin.com/blog/us-treasury-yields-surpass-bitcoin-futures-yields-as-btc-basis-trade-loses-appeal-in-november-2026" target="_blank">KuCoin : le basis trade BTC sous les taux US (novembre 2026)</a></li>
+      <li><a href="https://www.quantt.co.uk/resources/crypto-quant-strategies-2026" target="_blank">Crypto quant strategies 2026</a></li>
+      <li><a href="https://blog.amberdata.io/2026-outlook-the-end-of-the-four-year-cycle-clone" target="_blank">Amberdata : perspectives 2026</a></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmtN = (x, d = 0) => x == null ? "—" : x.toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+const fmtP = (x, d = 1) => x == null ? "—" : (x > 0 ? "+" : "") + (x * 100).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d }) + " %";
+const cls = x => x == null ? "" : x >= 0 ? "pos" : "neg";
+const ago = ts => { if (!ts) return "—"; const s = Date.now() / 1000 - ts; return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h"; };
+const short = a => a ? a.slice(0, 4) + "…" + a.slice(-4) : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const api = async (p, opt) => { const r = await fetch(p, opt); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.json(); };
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  try { localStorage.setItem("tab", b.dataset.tab); } catch (e) {}
+});
+try { const t = localStorage.getItem("tab"); if (t) document.querySelector(`nav button[data-tab="${t}"]`)?.click(); } catch (e) {}
+
+// Graphique en lignes SVG : series = [{label, color, points: [[x, y], ...]}]
+function lineChart(el, series, { h = 260, yfmt = v => fmtN(v), log = false, baseline = null } = {}) {
+  const W = 800, H = h, L = 62, R = 12, T = 10, B = 24;
+  const pts = series.flatMap(s => s.points.filter(p => p[1] != null));
+  if (!pts.length) { el.innerHTML = '<p class="muted">Pas de données</p>'; return; }
+  const tf = log ? Math.log : v => v;
+  let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
+  let y0 = Math.min(...pts.map(p => tf(p[1]))), y1 = Math.max(...pts.map(p => tf(p[1])));
+  const pad = (y1 - y0) * 0.06 || 1; y0 -= pad; y1 += pad;
+  const X = x => L + (x - x0) / (x1 - x0 || 1) * (W - L - R), Y = y => T + (1 - (tf(y) - y0) / (y1 - y0)) * (H - T - B);
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const yv = log ? Math.exp(y0 + (y1 - y0) * i / 4) : y0 + (y1 - y0) * i / 4, yy = T + (1 - i / 4) * (H - T - B);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="${css("--line")}"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${yfmt(yv)}</text>`;
+  }
+  for (let i = 0; i <= 4; i++) {
+    const xv = x0 + (x1 - x0) * i / 4, d = new Date(xv * 1000);
+    g += `<text x="${X(xv)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${d.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" })}</text>`;
+  }
+  if (baseline != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(baseline)}" y2="${Y(baseline)}" stroke="${css("--muted")}" stroke-dasharray="3 3"/>`;
+  for (const s of series) {
+    let d = "", pen = false;
+    for (const [x, y] of s.points) { if (y == null) { pen = false; continue; } d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(y).toFixed(1); pen = true; }
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 1.6}" ${s.dash ? 'stroke-dasharray="4 3"' : ""}/>`;
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg><div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join("")}</div>`;
+}
+
+async function refreshStatus() {
+  const s = await api("/api/status");
+  const on = !!s.collector_pid;
+  $("#o-coll").innerHTML = on ? '<span class="pos">En marche</span>' : '<span class="neg">Arrêté</span>';
+  $("#o-1h").textContent = fmtN(s.tokens_1h);
+  $("#m-tok").textContent = fmtN(s.tokens); $("#m-tr").textContent = fmtN(s.trades);
+  $("#m-cr").textContent = fmtN(s.creators); $("#m-rate").textContent = fmtN(s.tokens_10m / 10, 1) + " / min";
+  $("#m-pill").className = "pill " + (on ? "on" : "off"); $("#m-pill").textContent = on ? "en marche (PID " + s.collector_pid + ")" : "arrêté";
+  $("#m-keynote").hidden = s.trades > 0;
+  $("#m-log").textContent = s.log.join("\n") || "(journal vide)";
+}
+
+async function refreshTokens() {
+  const t = await api("/api/tokens");
+  $("#o-tokens").innerHTML = "<tr><th>Il y a</th><th>Symbole</th><th>Créateur</th><th class=n>Lancements du créateur</th><th class=n>Achat dev (SOL)</th></tr>" +
+    t.slice(0, 12).map(r => `<tr><td>${ago(r.created_ts)}</td><td>${esc(r.symbol)}</td><td class="mono">${short(r.creator)}</td>
+      <td class="n ${r.creator_launches >= 2 ? "neg" : ""}">${r.creator_launches}</td><td class="n">${fmtN(r.initial_buy_sol, 2)}</td></tr>`).join("");
+}
+
+async function refreshCreators() {
+  const c = await api("/api/creators");
+  $("#o-serial").textContent = fmtN(c.serial.length);
+  $("#m-serial").innerHTML = c.serial.length ? "<tr><th>Créateur</th><th class=n>Lancements</th><th class=n>Achat dev moyen</th><th>Dernier</th></tr>" +
+    c.serial.slice(0, 15).map(r => `<tr><td class="mono"><a href="https://solscan.io/account/${esc(r.creator)}" target="_blank">${short(r.creator)}</a></td>
+      <td class="n">${r.n}</td><td class="n">${fmtN(r.avg_buy, 2)} SOL</td><td>il y a ${ago(r.last)}</td></tr>`).join("")
+    : '<tr><td class="muted">Aucun créateur avec 2 lancements ou plus pour l\'instant.</td></tr>';
+  $("#m-ruggers").innerHTML = c.ruggers.length ? "<tr><th>Créateur</th><th class=n>Rugs / lancements</th><th class=n>Délai médian</th><th class=n>Délai min</th><th class=n>CV</th><th class=n>Pic médian</th></tr>" +
+    c.ruggers.slice(0, 20).map(p => `<tr><td class="mono">${short(p.creator)}</td><td class="n">${p.rugs} / ${p.launches}</td>
+      <td class="n">${fmtN(p.ttd_median)} s</td><td class="n">${fmtN(p.ttd_min)} s</td><td class="n">${p.ttd_cv == null ? "—" : fmtN(p.ttd_cv, 2)}</td>
+      <td class="n">x${fmtN(p.peak_mult_median, 2)}</td></tr>`).join("")
+    : '<tr><td class="muted">Aucun rug détecté : il faut les trades (clé PumpPortal).</td></tr>';
+}
+
+async function refreshBtc() {
+  let b;
+  try { b = await api("/api/btc"); } catch (e) { $("#b-period").textContent = "Données Bitcoin indisponibles : " + e.message; return; }
+  const colors = [css("--s6"), css("--s1"), css("--s2"), css("--s5"), css("--s3"), css("--s4")];
+  const d0 = new Date(b.period[0] * 1000).toLocaleDateString("fr-FR"), d1 = new Date(b.period[1] * 1000).toLocaleDateString("fr-FR");
+  $("#b-period").textContent = `Backtest du ${d0} au ${d1} (environ ${Math.round((b.period[1] - b.period[0]) / 86400 / 30)} mois, limite des 720 jours de l'API Kraken).
+    Une période aussi courte, surtout si elle est baissière, ne permet pas de conclure. Frais : 0,1 % par changement d'exposition.`;
+  $("#o-btc").textContent = fmtN(b.price) + " $"; $("#b-price").textContent = fmtN(b.price) + " $";
+  const above = b.price > b.sma200;
+  $("#o-trend").innerHTML = `<span class="${above ? "pos" : "neg"}">${above ? "Au-dessus" : "En dessous"}</span>`;
+  $("#b-chg").innerHTML = `<span class="${cls(b.change_7d)}">${fmtP(b.change_7d)}</span> / <span class="${cls(b.change_30d)}">${fmtP(b.change_30d)}</span>`;
+  $("#b-dd").innerHTML = `<span class="neg">${fmtP(b.drawdown_from_high)}</span>`;
+  $("#b-rsi").textContent = fmtN(b.rsi14); $("#b-vol").textContent = fmtP(b.vol30, 0).replace("+", "");
+  const f = b.funding.annualized;
+  const ftxt = f == null ? "—" : `<span class="${cls(f)}">${fmtP(f)}</span>`;
+  $("#o-fund").innerHTML = ftxt; $("#b-fund").innerHTML = ftxt;
+  const ch = b.chart.slice(-400);
+  lineChart($("#o-chart"), [
+    { label: "BTC", color: css("--ink"), points: ch.map(r => [r[0], r[1]]), width: 1.4 },
+    { label: "SMA50", color: css("--s2"), points: ch.map(r => [r[0], r[2]]) },
+    { label: "SMA200", color: css("--s1"), points: ch.map(r => [r[0], r[3]]) },
+  ], { yfmt: v => fmtN(v / 1000) + " k" });
+  lineChart($("#b-equity"), b.strategies.map((s, i) => ({ label: s.label, color: colors[i], points: s.equity, dash: s.key === "buy_hold" })),
+    { h: 300, yfmt: v => fmtN(v, 2), baseline: 1 });
+  $("#b-table").innerHTML = "<tr><th>Stratégie</th><th class=n>Rendement</th><th class=n>CAGR</th><th class=n>Drawdown max</th><th class=n>Sharpe</th><th class=n>Temps investi</th><th class=n>Allers-retours</th><th class=n>Exposition du signal</th></tr>" +
+    b.strategies.map((s, i) => `<tr><td><i style="display:inline-block;width:10px;height:3px;background:${colors[i]};margin-right:6px;vertical-align:middle"></i>${esc(s.label)}</td>
+      <td class="n ${cls(s.total_return)}">${fmtP(s.total_return)}</td><td class="n ${cls(s.cagr)}">${fmtP(s.cagr)}</td>
+      <td class="n neg">${fmtP(s.max_drawdown)}</td><td class="n">${fmtN(s.sharpe, 2)}</td><td class="n">${fmtP(s.time_in_market, 0).replace("+", "")}</td>
+      <td class="n">${s.trades}</td><td class="n">${fmtN(s.current_exposure, 2)}</td></tr>`).join("");
+  const d = b.dca;
+  $("#b-dca").innerHTML = `<table><tr><th></th><th class=n>Prix d'achat moyen</th><th class=n>Rendement à date</th></tr>
+    <tr><td>Achat unique au début</td><td class="n">${fmtN(d.lump_price)} $</td><td class="n ${cls(d.lump_return)}">${fmtP(d.lump_return)}</td></tr>
+    <tr><td>DCA hebdomadaire</td><td class="n">${fmtN(d.avg_cost)} $</td><td class="n ${cls(d.dca_return)}">${fmtP(d.dca_return)}</td></tr></table>`;
+}
+
+$("#btn-start").onclick = async () => { await api("/api/collector/start", { method: "POST" }); setTimeout(refreshStatus, 1500); };
+$("#btn-stop").onclick = async () => { await api("/api/collector/stop", { method: "POST" }); setTimeout(refreshStatus, 1500); };
+$("#bt-run").onclick = async () => {
+  $("#bt-out").textContent = "Calcul…";
+  const q = new URLSearchParams(new FormData($("#bt-form")));
+  try { $("#bt-out").textContent = (await api("/api/backtest?" + q)).summary; } catch (e) { $("#bt-out").textContent = "Erreur : " + e.message; }
+};
+
+$("#sv-run").onclick = async () => {
+  $("#sv-out").textContent = "Calcul…"; $("#sv-curve").innerHTML = "";
+  const q = new URLSearchParams(new FormData($("#sv-form")));
+  try {
+    const r = await api("/api/survivors?" + q);
+    $("#sv-out").textContent = r.summary;
+    if (r.curve.length > 1) lineChart($("#sv-curve"), [{ label: "Capital (SOL)", color: css("--s1"), points: r.curve }],
+      { h: 220, yfmt: v => fmtN(v, 3), baseline: r.config.capital_sol });
+  } catch (e) { $("#sv-out").textContent = "Erreur : " + e.message; }
+};
+
+function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR"); }
+async function refreshAll() { await Promise.allSettled([refreshStatus(), refreshTokens(), refreshCreators()]); }
+tick(); setInterval(tick, 1000);
+refreshAll(); setInterval(refreshAll, 10000);
+refreshBtc(); setInterval(refreshBtc, 300000);
+</script>
+</body>
+</html>
