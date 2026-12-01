@@ -120,3 +120,8 @@ Ses résultats affichés sont une simulation en argent fictif. Seul ce backtest,
 ```bash
 .venv/bin/python -m pytest -q
 ```
+
+## Licence
+
+Distribué sous licence MIT : voir [LICENSE](LICENSE).
+Ce projet sert à la recherche et au backtest. Ce n'est pas un conseil en investissement.
