@@ -1,5 +1,7 @@
 # Agent Trade
 
+[![Tests](https://github.com/comedevalk-cyber/agent-trade/actions/workflows/tests.yml/badge.svg)](https://github.com/comedevalk-cyber/agent-trade/actions/workflows/tests.yml)
+
 Outils de recherche et de backtest pour les memecoins Solana (pump.fun) et le Bitcoin.
 Rien ici n'envoie de transaction : on collecte, on analyse et on backteste.
 
@@ -19,7 +21,7 @@ coûts de transaction sont déduits.
 ## Installation
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install websockets pytest duckdb
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 ## Interface
@@ -117,7 +119,6 @@ Ses résultats affichés sont une simulation en argent fictif. Seul ce backtest,
 ## 5. Données historiques gratuites (loopholetape, Hugging Face)
 
 ```bash
-.venv/bin/pip install duckdb
 .venv/bin/python -m rugtrack.hf_download     # 51 fichiers, 335 Mo, empreintes sha256 vérifiées -> data/hf/
 .venv/bin/python -m rugtrack.hf_analysis     # profil walk-forward des créateurs -> data/hf_report.json
 ```
