@@ -43,26 +43,13 @@ def risk_flags(r: dict) -> list[str]:
     return flags
 
 
-def fetch(limit=60):
-    seen, boosts, origin = [], {}, {}
-    for name, path in SOURCES.items():
-        try:
-            items = _get(path)
-        except Exception:
-            continue
-        for b in items:
-            if b.get("chainId") != "solana":
-                continue
-            a = b["tokenAddress"]
-            if a not in origin:
-                seen.append(a)
-                origin[a] = name
-            if name.startswith("boost"):
-                boosts[a] = max(boosts.get(a, 0), b.get("totalAmount") or b.get("amount") or 0)
-    seen = seen[:limit]
+def token_rows(addresses, boosts=None, origin=None) -> dict[str, dict]:
+    """Données de marché (meilleure paire par liquidité) pour une liste d'adresses Solana."""
+    boosts, origin = boosts or {}, origin or {}
     pairs = []
-    for i in range(0, len(seen), 30):
-        pairs += _get("/tokens/v1/solana/" + ",".join(seen[i:i + 30]))
+    addresses = list(dict.fromkeys(addresses))
+    for i in range(0, len(addresses), 30):
+        pairs += _get("/tokens/v1/solana/" + ",".join(addresses[i:i + 30]))
     best = {}
     for p in pairs:
         a = p["baseToken"]["address"]
@@ -70,7 +57,7 @@ def fetch(limit=60):
         if a not in best or liq > ((best[a].get("liquidity") or {}).get("usd") or 0):
             best[a] = p
     now = time.time() * 1000
-    rows = []
+    rows = {}
     for a, p in best.items():
         tx = (p.get("txns") or {}).get("h24") or {}
         r = {
@@ -87,7 +74,27 @@ def fetch(limit=60):
             "boost": boosts.get(a) or None, "source": origin.get(a),
         }
         r["flags"] = risk_flags(r)
-        rows.append(r)
+        rows[a] = r
+    return rows
+
+
+def fetch(limit=60):
+    seen, boosts, origin = [], {}, {}
+    for name, path in SOURCES.items():
+        try:
+            items = _get(path)
+        except Exception:
+            continue
+        for b in items:
+            if b.get("chainId") != "solana":
+                continue
+            a = b["tokenAddress"]
+            if a not in origin:
+                seen.append(a)
+                origin[a] = name
+            if name.startswith("boost"):
+                boosts[a] = max(boosts.get(a, 0), b.get("totalAmount") or b.get("amount") or 0)
+    rows = list(token_rows(seen[:limit], boosts, origin).values())
     rows.sort(key=lambda r: -(r["vol24"] or 0))
     n = len(rows)
     count = lambda f: sum(f in r["flags"] for r in rows)

@@ -12,6 +12,7 @@ Rien ici n'envoie de transaction : on collecte, on analyse et on backteste.
 | `rugtrack.backtest` | Stratégie **ruggers** : entrer juste après le lancement d'un rugger récidiviste et sortir avant son dump |
 | `rugtrack.survivors` | Stratégie **survivants** : acheter les tokens qui tiennent leurs premières minutes, avec take-profit, stop et stop suiveur |
 | `rugtrack.market` | Relevé en direct des memecoins Solana promus sur DexScreener, avec des signaux de risque (mort, liquidité faible, volume suspect) |
+| `rugtrack.paper` | Simulation en argent fictif : règles d'entrée et de sortie appliquées chaque minute aux prix en direct, frais compris |
 | `rugtrack.btc` | Bitcoin : données Kraken, six stratégies backtestées (tendance, ciblage de volatilité, RSI…), DCA, funding |
 | `rugtrack.dashboard` | Interface web locale qui réunit tout (http://localhost:8765) |
 
@@ -30,9 +31,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m rugtrack.dashboard   # puis http://localhost:8765
 ```
 
-L'interface a cinq onglets :
+L'interface a six onglets :
 - **Vue d'ensemble** : état du collecteur, BTC, funding, derniers tokens.
 - **Marché** : memecoins Solana promus sur DexScreener, avec leurs signaux de risque, un tri par colonne et l'option de masquer les tokens morts.
+- **Simulation** : trading en argent fictif (100 €) sur les memecoins du relevé, avec le capital, les positions et les trades.
 - **Memecoins** : démarrer ou arrêter le collecteur, créateurs en série, ruggers, backtest paramétrable.
 - **Bitcoin** : six stratégies backtestées sur les données journalières Kraken, DCA, funding du perpétuel.
 - **Stratégies** : synthèse des recherches, avec les sources.
@@ -134,6 +136,21 @@ Citation : loopholetape, « pump.fun launches with outcomes », 2026, CC BY 4.0,
 - **Les créateurs « fiables »** ne rug presque jamais, mais leurs tokens ne bougent pas non plus. Les vrais pumps viennent surtout de créateurs inconnus (p90 x1,62, 4,9 % de graduation).
 
 **Conclusion** : l'historique d'un créateur est un excellent filtre *défensif*, c'est-à-dire une liste noire. Il ne donne pas d'avantage *offensif*.
+
+## 6. Simulation en argent fictif
+
+```bash
+.venv/bin/python -m rugtrack.paper            # un passage par minute, Ctrl+C pour arrêter
+```
+
+On peut aussi utiliser l'onglet **Simulation** de l'interface (Démarrer / Arrêter / Repartir de 100 €).
+La simulation part de 100 € fictifs et applique des règles précises aux prix DexScreener en direct. Aucune transaction réelle n'est envoyée.
+- **Entrée** : le token a un pool d'au moins 10 k$ (soit 10 % du mcap ou plus), a entre 1 h et 72 h, monte sur 1 h, et n'a ni signal « mort » ni « volume suspect ».
+- **Taille** : 10 % du capital par position, 10 positions au plus.
+- **Sortie** : objectif x2, stop −30 %, stop suiveur, token mort, ou 24 h maximum.
+- **Coûts** : 0,3 % de frais et 1 % de slippage par côté.
+
+L'état est enregistré dans `data/paper.json`, et les règles se modifient dans `PaperCfg` ([rugtrack/paper.py](rugtrack/paper.py)).
 
 ## Limites connues
 

@@ -1,0 +1,194 @@
+"""Simulation en argent fictif (paper trading) sur les memecoins Solana du relevé DexScreener.
+
+Aucune transaction réelle : on applique des règles précises aux prix en direct, frais compris,
+et on suit le capital fictif. Inspiré du format « 100 € fictifs » de @claude.crypto, mais avec
+des règles explicites plutôt qu'une IA qui « juge en direct ».
+
+Règles par défaut (modifiables dans PaperCfg) :
+  Entrée, sur un token du relevé :
+    - il a un pool (il a quitté la bonding curve), avec au moins 10 k$ de liquidité, soit >= 10 % du mcap ;
+    - il a entre 1 h et 72 h : il a survécu à la fenêtre où la plupart des rugs ont lieu ;
+    - il monte sur la dernière heure ;
+    - aucun signal « mort » ni « volume suspect » ;
+    - jamais deux fois le même token dans les 24 h.
+  Taille : 10 % du capital courant, 10 positions maximum.
+  Sortie au premier signal : objectif x2, stop -30 %, stop suiveur (-25 % depuis le pic une fois
+  x1,5 atteint), token signalé « mort », ou 24 h de détention.
+  Coûts : 0,3 % de frais PumpSwap + 1 % de slippage, à l'achat comme à la vente.
+
+Usage :  .venv/bin/python -m rugtrack.paper [--interval 60]     (Ctrl+C pour arrêter)
+         .venv/bin/python -m rugtrack.paper --once               (un seul passage)
+"""
+import argparse
+import json
+import logging
+import signal
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from . import market
+
+STATE = Path(__file__).resolve().parent.parent / "data" / "paper.json"
+log = logging.getLogger("paper")
+
+
+@dataclass
+class PaperCfg:
+    capital: float = 100.0
+    position_frac: float = 0.10
+    max_positions: int = 10
+    min_liq: float = 10_000.0
+    min_liq_ratio: float = 0.10
+    min_age_h: float = 1.0
+    max_age_h: float = 72.0
+    min_chg1h: float = 0.0
+    tp: float = 2.0
+    stop: float = 0.30
+    trail_arm: float = 1.5
+    trail_drop: float = 0.25
+    max_hold_h: float = 24.0
+    cooldown_h: float = 24.0
+    fee: float = 0.003
+    slippage: float = 0.01
+
+
+def new_state(cfg: PaperCfg, now: float) -> dict:
+    return {"started": now, "config": asdict(cfg), "cash": cfg.capital, "positions": {},
+            "closed": [], "last_exit": {}, "equity": [[now, cfg.capital]], "ticks": 0}
+
+
+def eligible(r: dict, cfg: PaperCfg) -> bool:
+    liq, mcap, age, chg = r.get("liq"), r.get("mcap"), r.get("age_h"), r.get("chg1h")
+    if r.get("price") is None or not liq or not mcap or age is None or chg is None:
+        return False
+    if "mort" in r["flags"] or "volume suspect" in r["flags"]:
+        return False
+    return (liq >= cfg.min_liq and liq / mcap >= cfg.min_liq_ratio
+            and cfg.min_age_h <= age <= cfg.max_age_h and chg > cfg.min_chg1h)
+
+
+def equity(state: dict) -> float:
+    return state["cash"] + sum(p["qty"] * p["last_price"] for p in state["positions"].values())
+
+
+def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[str]:
+    """Un passage : gère les sorties puis les entrées. Modifie state, renvoie les événements."""
+    events, cost = [], cfg.fee + cfg.slippage
+    # 1. Sorties
+    for addr, pos in list(state["positions"].items()):
+        r = rows.get(addr)
+        if r and r.get("price"):
+            pos["last_price"] = r["price"]
+            pos["peak"] = max(pos["peak"], r["price"])
+        price, entry = pos["last_price"], pos["entry_price"]
+        reason = None
+        if r and "mort" in r["flags"]:
+            reason = "token mort"
+        elif price >= cfg.tp * entry:
+            reason = "objectif"
+        elif price <= (1 - cfg.stop) * entry:
+            reason = "stop"
+        elif pos["peak"] >= cfg.trail_arm * entry and price <= (1 - cfg.trail_drop) * pos["peak"]:
+            reason = "stop suiveur"
+        elif now - pos["entry_ts"] >= cfg.max_hold_h * 3600:
+            reason = "durée max"
+        if reason:
+            proceeds = pos["qty"] * price * (1 - cost)
+            state["cash"] += proceeds
+            pnl = proceeds - pos["size"]
+            state["closed"].append({**pos, "address": addr, "exit_price": price, "exit_ts": now,
+                                    "reason": reason, "pnl": pnl, "ret": pnl / pos["size"]})
+            state["last_exit"][addr] = now
+            del state["positions"][addr]
+            events.append(f"VENTE {pos['symbol']} ({reason}) {pnl:+.2f} €")
+    # 2. Entrées, les plus fortes hausses sur 1 h d'abord
+    cands = sorted((r for a, r in rows.items() if a not in state["positions"] and eligible(r, cfg)
+                    and now - state["last_exit"].get(a, -1e18) >= cfg.cooldown_h * 3600),
+                   key=lambda r: -r["chg1h"])
+    for r in cands:
+        if len(state["positions"]) >= cfg.max_positions:
+            break
+        size = min(cfg.position_frac * equity(state), state["cash"])
+        if size < 0.5 * cfg.position_frac * equity(state) or size <= 0:
+            break
+        state["cash"] -= size
+        state["positions"][r["address"]] = {
+            "symbol": r["symbol"], "url": r.get("url"), "entry_ts": now, "entry_price": r["price"],
+            "size": size, "qty": size * (1 - cost) / r["price"], "peak": r["price"], "last_price": r["price"],
+            "entry_liq": r["liq"], "entry_age_h": r["age_h"], "entry_chg1h": r["chg1h"],
+        }
+        events.append(f"ACHAT {r['symbol']} {size:.2f} € (liq {r['liq']:,.0f} $, 1 h {r['chg1h']:+.0f} %)")
+    state["equity"].append([now, round(equity(state), 4)])
+    state["ticks"] += 1
+    return events
+
+
+def summary(state: dict) -> dict:
+    closed = state["closed"]
+    eq = equity(state)
+    start = state["config"]["capital"]
+    peak, mdd = start, 0.0
+    for _, e in state["equity"]:
+        peak = max(peak, e)
+        mdd = min(mdd, e / peak - 1)
+    wins = [c for c in closed if c["pnl"] > 0]
+    return {"equity": eq, "return": eq / start - 1, "cash": state["cash"], "open": len(state["positions"]),
+            "closed": len(closed), "win_rate": len(wins) / len(closed) if closed else None,
+            "realized": sum(c["pnl"] for c in closed), "max_drawdown": mdd,
+            "running_h": (state["equity"][-1][0] - state["started"]) / 3600, "ticks": state["ticks"]}
+
+
+def load(path=STATE, cfg: PaperCfg | None = None) -> dict:
+    if path.exists():
+        return json.loads(path.read_text())
+    return new_state(cfg or PaperCfg(), time.time())
+
+
+def save(state: dict, path=STATE):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(path)
+
+
+def tick(path=STATE):
+    state = load(path)
+    cfg = PaperCfg(**state["config"])
+    rows = {r["address"]: r for r in market.fetch()["tokens"]}
+    missing = [a for a in state["positions"] if a not in rows]
+    if missing:  # positions sorties du relevé : on récupère quand même leur prix
+        rows.update(market.token_rows(missing))
+    events = step(state, rows, time.time(), cfg)
+    save(state, path)
+    return state, events
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--interval", type=float, default=60)
+    p.add_argument("--once", action="store_true")
+    a = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    stop = {"v": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
+    while True:
+        try:
+            state, events = tick()
+            for e in events:
+                log.info(e)
+            s = summary(state)
+            log.info("capital %.2f € (%+.1f %%) | positions %d | trades clos %d",
+                     s["equity"], s["return"] * 100, s["open"], s["closed"])
+        except Exception as e:  # réseau indisponible : on réessaie au prochain passage
+            log.warning("passage ignoré : %s", e)
+        if a.once or stop["v"]:
+            break
+        try:
+            time.sleep(a.interval)
+        except KeyboardInterrupt:
+            break
+
+
+if __name__ == "__main__":
+    main()

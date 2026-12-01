@@ -71,6 +71,7 @@ a { color: var(--accent); }
   <nav>
     <button data-tab="overview" class="on">Vue d'ensemble</button>
     <button data-tab="market">Marché</button>
+    <button data-tab="paper">Simulation</button>
     <button data-tab="meme">Memecoins</button>
     <button data-tab="btc">Bitcoin</button>
     <button data-tab="strat">Stratégies</button>
@@ -114,6 +115,37 @@ a { color: var(--accent); }
     <p class="muted" style="margin:10px 0 0;font-size:12px">Signaux : <b>mort</b> = −90 % en 24 h ou mcap inférieur à 5 k$ ;
       <b>liquidité faible</b> = pool inférieur à 10 % du mcap ; <b>volume suspect</b> = volume 24 h supérieur à 5× le mcap (bots, wash trading) ;
       <b>sans pool</b> = encore sur la bonding curve pump.fun. Clique sur un en-tête pour trier.</p>
+  </div>
+</section>
+
+<!-- SIMULATION -->
+<section id="paper">
+  <p class="note">Simulation en <b>argent fictif</b> : aucune transaction réelle. Les règles ci-dessous sont appliquées chaque minute
+    aux prix DexScreener en direct, frais et slippage compris. Ce n'est pas un conseil d'achat.</p>
+  <div class="grid">
+    <div class="card kpi"><div class="l">Capital fictif</div><div class="v" id="p-eq">…</div></div>
+    <div class="card kpi"><div class="l">Performance</div><div class="v" id="p-ret">…</div></div>
+    <div class="card kpi"><div class="l">Positions ouvertes</div><div class="v" id="p-open">…</div></div>
+    <div class="card kpi"><div class="l">Trades clos / gagnants</div><div class="v" id="p-closed">…</div></div>
+    <div class="card kpi"><div class="l">Drawdown max</div><div class="v" id="p-dd">…</div></div>
+    <div class="card kpi"><div class="l">Durée</div><div class="v" id="p-time">…</div></div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>Simulation <span id="p-pill" class="pill">…</span></h2>
+      <p style="margin:0 0 10px">
+        <button class="act primary" id="p-start">Démarrer</button>
+        <button class="act" id="p-stop">Arrêter</button>
+        <button class="act" id="p-reset">Repartir de 100 €</button>
+      </p>
+      <pre id="p-log"></pre>
+    </div>
+    <div class="card"><h2>Capital fictif (€)</h2><div id="p-curve"><p class="muted">Pas encore de données.</p></div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px"><h2>Positions ouvertes</h2><div class="scroll"><table id="p-pos"></table></div></div>
+  <div class="card" style="margin-bottom:18px"><h2>Trades clos</h2><div class="scroll"><table id="p-trades"></table></div></div>
+  <div class="card strat"><h2>Règles</h2>
+    <ul id="p-rules"></ul>
   </div>
 </section>
 
@@ -302,7 +334,10 @@ function lineChart(el, series, { h = 260, yfmt = v => fmtN(v), log = false, base
   }
   for (let i = 0; i <= 4; i++) {
     const xv = x0 + (x1 - x0) * i / 4, d = new Date(xv * 1000);
-    g += `<text x="${X(xv)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${d.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" })}</text>`;
+    const lbl = x1 - x0 < 2 * 86400 ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+      : x1 - x0 < 60 * 86400 ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })
+      : d.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+    g += `<text x="${X(xv)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${lbl}</text>`;
   }
   if (baseline != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(baseline)}" y2="${Y(baseline)}" stroke="${css("--muted")}" stroke-dasharray="3 3"/>`;
   for (const s of series) {
@@ -436,12 +471,58 @@ async function refreshMarket() {
 }
 $("#k-hide").onchange = renderMarket;
 
+function dur(sec) { const h = sec / 3600; return h < 1 ? Math.round(sec / 60) + " min" : h < 48 ? fmtN(h, 1) + " h" : fmtN(h / 24, 1) + " j"; }
+const eur = x => x == null ? "—" : fmtN(x, 2) + " €";
+async function refreshPaper() {
+  let d; try { d = await api("/api/paper"); } catch (e) { return; }
+  $("#p-pill").className = "pill " + (d.running ? "on" : "off");
+  $("#p-pill").textContent = d.running ? "en marche (PID " + d.pid + ")" : "arrêtée";
+  $("#p-log").textContent = (d.log || []).join("\n") || "(journal vide)";
+  if (!d.summary) {
+    ["#p-eq", "#p-ret", "#p-open", "#p-closed", "#p-dd", "#p-time"].forEach(k => $(k).textContent = "—");
+    $("#p-pos").innerHTML = '<tr><td class="muted">Clique sur « Démarrer » pour lancer la simulation avec 100 € fictifs.</td></tr>';
+    $("#p-trades").innerHTML = ""; return;
+  }
+  const s = d.summary, c = d.config;
+  $("#p-eq").textContent = eur(s.equity);
+  $("#p-ret").innerHTML = `<span class="${cls(s.return)}">${fmtP(s.return)}</span>`;
+  $("#p-open").textContent = s.open + " / " + c.max_positions;
+  $("#p-closed").textContent = s.closed + (s.win_rate == null ? "" : " / " + fmtP(s.win_rate, 0).replace("+", ""));
+  $("#p-dd").innerHTML = `<span class="neg">${fmtP(s.max_drawdown)}</span>`;
+  $("#p-time").textContent = dur(s.running_h * 3600);
+  if (d.curve.length > 1) lineChart($("#p-curve"), [{ label: "Capital fictif", color: css("--s1"), points: d.curve }], { h: 220, yfmt: v => fmtN(v, 2), baseline: c.capital });
+  const now = Date.now() / 1000;
+  $("#p-pos").innerHTML = d.positions.length ? "<tr><th>Token</th><th class=n>Mise</th><th class=n>Prix d'entrée</th><th class=n>Prix actuel</th><th class=n>Résultat</th><th class=n>Pic</th><th class=n>Depuis</th></tr>" +
+    d.positions.map(p => { const r = p.last_price / p.entry_price * (1 - c.fee - c.slippage) ** 2 - 1;
+      return `<tr><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.symbol)}</a></td><td class="n">${eur(p.size)}</td>
+      <td class="n">${p.entry_price.toPrecision(4)} $</td><td class="n">${p.last_price.toPrecision(4)} $</td>
+      <td class="n ${cls(r)}">${fmtP(r)}</td><td class="n">x${fmtN(p.peak / p.entry_price, 2)}</td><td class="n">${dur(now - p.entry_ts)}</td></tr>`; }).join("")
+    : '<tr><td class="muted">Aucune position ouverte : aucun token ne passe les filtres pour l\'instant.</td></tr>';
+  $("#p-trades").innerHTML = d.closed.length ? "<tr><th>Token</th><th class=n>Mise</th><th class=n>Résultat</th><th class=n>%</th><th>Sortie</th><th class=n>Durée</th></tr>" +
+    d.closed.map(t => `<tr><td>${esc(t.symbol)}</td><td class="n">${eur(t.size)}</td><td class="n ${cls(t.pnl)}">${(t.pnl > 0 ? "+" : "") + eur(t.pnl)}</td>
+      <td class="n ${cls(t.ret)}">${fmtP(t.ret)}</td><td>${esc(t.reason)}</td><td class="n">${dur(t.exit_ts - t.entry_ts)}</td></tr>`).join("")
+    : '<tr><td class="muted">Aucun trade clos pour l\'instant.</td></tr>';
+  $("#p-rules").innerHTML = [
+    `Capital de départ : ${fmtN(c.capital)} € fictifs ; ${fmtN(c.position_frac * 100)} % du capital par position, ${c.max_positions} positions maximum.`,
+    `Entrée : token avec un pool d'au moins ${fmtN(c.min_liq / 1000)} k$ de liquidité, soit ${fmtN(c.min_liq_ratio * 100)} % du mcap ou plus, âgé de ${c.min_age_h} h à ${c.max_age_h} h, en hausse sur 1 h, sans signal « mort » ni « volume suspect ». Les plus fortes hausses d'abord.`,
+    `Sortie : objectif x${c.tp}, stop −${fmtN(c.stop * 100)} %, stop suiveur −${fmtN(c.trail_drop * 100)} % depuis le pic une fois x${c.trail_arm} atteint, token « mort », ou ${c.max_hold_h} h maximum. Pas de rachat du même token avant ${c.cooldown_h} h.`,
+    `Coûts : ${fmtN(c.fee * 100, 1)} % de frais + ${fmtN(c.slippage * 100, 1)} % de slippage, à l'achat et à la vente.`,
+  ].map(x => `<li>${x}</li>`).join("");
+}
+$("#p-start").onclick = async () => { await api("/api/paper/start", { method: "POST" }); setTimeout(refreshPaper, 3000); };
+$("#p-stop").onclick = async () => { await api("/api/paper/stop", { method: "POST" }); setTimeout(refreshPaper, 1500); };
+$("#p-reset").onclick = async () => {
+  if (!confirm("Effacer la simulation en cours et repartir de 100 € fictifs ?")) return;
+  await api("/api/paper/reset", { method: "POST" }); refreshPaper();
+};
+
 function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR"); }
 async function refreshAll() { await Promise.allSettled([refreshStatus(), refreshTokens(), refreshCreators()]); }
 tick(); setInterval(tick, 1000);
 refreshAll(); setInterval(refreshAll, 10000);
 refreshBtc(); setInterval(refreshBtc, 300000);
 refreshMarket(); setInterval(refreshMarket, 60000);
+refreshPaper(); setInterval(refreshPaper, 15000);
 </script>
 </body>
 </html>

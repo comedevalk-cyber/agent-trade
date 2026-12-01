@@ -14,12 +14,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import analyze, backtest, btc, db, market, survivors
+from . import analyze, backtest, btc, db, market, paper, survivors
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 PID_FILE = DATA / "collector.pid"
 LOG_FILE = DATA / "collector.log"
+PAPER_PID = DATA / "paper.pid"
+PAPER_LOG = DATA / "paper.log"
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("PORT", 8765))
 
@@ -27,13 +29,36 @@ _btc_cache = {"t": 0, "data": None}
 _market_cache = {"t": 0, "data": None}
 
 
-def collector_pid():
+def pid_alive(pid_file):
     try:
-        pid = int(PID_FILE.read_text().strip())
+        pid = int(pid_file.read_text().strip())
         os.kill(pid, 0)
         return pid
     except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
         return None
+
+
+def collector_pid():
+    return pid_alive(PID_FILE)
+
+
+def start_process(module, pid_file, log_file):
+    pid = pid_alive(pid_file)
+    if pid:
+        return {"ok": True, "pid": pid, "msg": "déjà en marche"}
+    DATA.mkdir(exist_ok=True)
+    log = open(log_file, "a")
+    p = subprocess.Popen([sys.executable, "-m", module], cwd=ROOT,
+                         stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    pid_file.write_text(str(p.pid))
+    return {"ok": True, "pid": p.pid}
+
+
+def stop_process(pid_file, sig=signal.SIGINT):
+    pid = pid_alive(pid_file)
+    if pid:
+        os.kill(pid, sig)
+    return {"ok": True, "stopped": pid}
 
 
 def tail(path, n=12):
@@ -127,21 +152,40 @@ def api_market():
 
 
 def start_collector():
-    if collector_pid():
-        return {"ok": True, "pid": collector_pid(), "msg": "déjà en marche"}
-    DATA.mkdir(exist_ok=True)
-    log = open(LOG_FILE, "a")
-    p = subprocess.Popen([sys.executable, "-m", "rugtrack.collector"], cwd=ROOT,
-                         stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    PID_FILE.write_text(str(p.pid))
-    return {"ok": True, "pid": p.pid}
+    return start_process("rugtrack.collector", PID_FILE, LOG_FILE)
 
 
 def stop_collector():
-    pid = collector_pid()
-    if pid:
-        os.kill(pid, signal.SIGINT)
-    return {"ok": True, "stopped": pid}
+    return stop_process(PID_FILE)
+
+
+def api_paper():
+    pid = pid_alive(PAPER_PID)
+    if not paper.STATE.exists():
+        return {"running": bool(pid), "pid": pid, "state": None, "log": tail(PAPER_LOG)}
+    state = paper.load()
+    step = max(1, len(state["equity"]) // 300)
+    curve = state["equity"][::step] + ([state["equity"][-1]] if state["equity"] else [])
+    return {"running": bool(pid), "pid": pid, "summary": paper.summary(state), "config": state["config"],
+            "positions": [{"address": a, **p} for a, p in state["positions"].items()],
+            "closed": state["closed"][-50:][::-1], "curve": curve, "started": state["started"],
+            "log": tail(PAPER_LOG)}
+
+
+def start_paper():
+    return start_process("rugtrack.paper", PAPER_PID, PAPER_LOG)
+
+
+def stop_paper():
+    return stop_process(PAPER_PID, signal.SIGTERM)
+
+
+def reset_paper():
+    stop_paper()
+    time.sleep(0.5)
+    if paper.STATE.exists():
+        paper.STATE.unlink()
+    return {"ok": True}
 
 
 ROUTES = {
@@ -152,6 +196,7 @@ ROUTES = {
     "/api/survivors": api_survivors,
     "/api/btc": lambda qs: api_btc(),
     "/api/market": lambda qs: api_market(),
+    "/api/paper": lambda qs: api_paper(),
 }
 
 
@@ -181,7 +226,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"error": str(e)})
 
     def do_POST(self):
-        actions = {"/api/collector/start": start_collector, "/api/collector/stop": stop_collector}
+        # Les actions ne sont acceptées que depuis l'interface elle-même (pas depuis un autre site)
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
+            return self._send(403, {"error": "origine refusée"})
+        actions = {"/api/collector/start": start_collector, "/api/collector/stop": stop_collector,
+                   "/api/paper/start": start_paper, "/api/paper/stop": stop_paper,
+                   "/api/paper/reset": reset_paper}
         fn = actions.get(urlparse(self.path).path)
         if not fn:
             return self._send(404, {"error": "introuvable"})
