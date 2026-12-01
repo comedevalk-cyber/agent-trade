@@ -19,7 +19,7 @@ coûts de transaction sont déduits.
 ## Installation
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install websockets pytest
+python3 -m venv .venv && .venv/bin/pip install websockets pytest duckdb
 ```
 
 ## Interface
@@ -113,6 +113,26 @@ Règles du compte TikTok, rendues précises :
 
 Le « il juge en direct » du compte, trop flou pour être reproduit, est remplacé par le stop suiveur.
 Ses résultats affichés sont une simulation en argent fictif. Seul ce backtest, avec les vrais frais, dira si l'idée tient.
+
+## 5. Données historiques gratuites (loopholetape, Hugging Face)
+
+```bash
+.venv/bin/pip install duckdb
+.venv/bin/python -m rugtrack.hf_download     # 51 fichiers, 335 Mo, empreintes sha256 vérifiées -> data/hf/
+.venv/bin/python -m rugtrack.hf_analysis     # profil walk-forward des créateurs -> data/hf_report.json
+```
+
+Le jeu de données couvre 2,3 millions de lancements pump.fun, du 27 septembre au 16 novembre 2026. Pour chacun, il indique s'il y a eu un rug, après combien de secondes, la graduation, et les réserves de la courbe.
+Citation : loopholetape, « pump.fun launches with outcomes », 2026, CC BY 4.0, https://huggingface.co/datasets/loopholetape/pumpfun-launches
+
+**Résultats (lancements classiques cotés en SOL)**
+- 62 % des lancements sont rug, avec un délai médian de 29 s. Pour les lancements en mode mayhem, c'est 90 %.
+- **L'historique d'un créateur prédit très bien le rug.** Un créateur ayant au moins 10 lancements passés, dont au moins 90 % de rugs, rug à 97 %. Un créateur ayant le même historique mais moins de 50 % de rugs ne rug qu'à 10 %.
+- **Mais la stratégie « suivre les ruggers » n'a presque pas de marge.** Les ruggers récidivistes connus représentent 361 211 lancements. Si on achète dans les 10 premières secondes et qu'on revend *exactement au pic* (borne haute), le multiple médian n'est que de x1,06 (p75 x1,29). Le trajet aller-retour coûte environ 8 à 9 % en frais et slippage.
+- **Les ruggers « à minuterie »** (même délai à chaque rug) changent de wallet tous les 3 lancements environ, et leurs tokens ne montent pas (multiple médian x1,00).
+- **Les créateurs « fiables »** ne rug presque jamais, mais leurs tokens ne bougent pas non plus. Les vrais pumps viennent surtout de créateurs inconnus (p90 x1,62, 4,9 % de graduation).
+
+**Conclusion** : l'historique d'un créateur est un excellent filtre *défensif*, c'est-à-dire une liste noire. Il ne donne pas d'avantage *offensif*.
 
 ## Limites connues
 
