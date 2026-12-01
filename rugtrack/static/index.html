@@ -57,6 +57,9 @@ svg { width: 100%; height: auto; display: block; }
 svg text { fill: var(--muted); font-size: 11px; }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .legend i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.flag { display: inline-block; padding: 0 6px; margin: 1px 2px 1px 0; border-radius: 4px; font-size: 11px; background: var(--bg); color: var(--muted); }
+.flag.mort { color: var(--bad); font-weight: 600; } .flag.danger { color: var(--warn); }
+th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
 .strat h3 { font-size: 14px; margin: 14px 0 4px; } .strat p { margin: 0 0 6px; color: var(--muted); }
 .strat ul { margin: 4px 0 8px; padding-left: 18px; color: var(--muted); }
 a { color: var(--accent); }
@@ -67,6 +70,7 @@ a { color: var(--accent); }
   <h1>Agent Trade</h1>
   <nav>
     <button data-tab="overview" class="on">Vue d'ensemble</button>
+    <button data-tab="market">Marché</button>
     <button data-tab="meme">Memecoins</button>
     <button data-tab="btc">Bitcoin</button>
     <button data-tab="strat">Stratégies</button>
@@ -88,6 +92,28 @@ a { color: var(--accent); }
   <div class="row">
     <div class="card"><h2>Bitcoin : prix, SMA50, SMA200</h2><div id="o-chart"></div></div>
     <div class="card"><h2>Derniers tokens lancés</h2><div class="scroll"><table id="o-tokens"></table></div></div>
+  </div>
+</section>
+
+<!-- MARCHE -->
+<section id="market">
+  <p class="note">Tokens Solana les plus « boostés » (mise en avant payante) et profils récents sur DexScreener.
+    C'est ce qui est promu, pas une sélection de qualité. Les données sont rafraîchies chaque minute. Ce n'est pas un conseil d'achat.</p>
+  <div class="grid">
+    <div class="card kpi"><div class="l">Tokens relevés</div><div class="v" id="k-n">…</div></div>
+    <div class="card kpi"><div class="l">Morts (−90 % ou ~0 $)</div><div class="v neg" id="k-dead">…</div></div>
+    <div class="card kpi"><div class="l">… dont boostés</div><div class="v neg" id="k-deadb">…</div></div>
+    <div class="card kpi"><div class="l">Volume suspect (&gt; 5× mcap)</div><div class="v" id="k-vol">…</div></div>
+    <div class="card kpi"><div class="l">Moins de 24 h</div><div class="v" id="k-young">…</div></div>
+  </div>
+  <div class="card">
+    <h2 style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">Tokens
+      <label class="muted" style="font-weight:400;font-size:13px"><input type="checkbox" id="k-hide"> masquer les morts</label>
+      <span class="muted" style="font-weight:400;font-size:12px;margin-left:auto" id="k-time"></span></h2>
+    <div class="scroll"><table id="k-table"></table></div>
+    <p class="muted" style="margin:10px 0 0;font-size:12px">Signaux : <b>mort</b> = −90 % en 24 h ou mcap inférieur à 5 k$ ;
+      <b>liquidité faible</b> = pool inférieur à 10 % du mcap ; <b>volume suspect</b> = volume 24 h supérieur à 5× le mcap (bots, wash trading) ;
+      <b>sans pool</b> = encore sur la bonding curve pump.fun. Clique sur un en-tête pour trier.</p>
   </div>
 </section>
 
@@ -374,11 +400,48 @@ $("#sv-run").onclick = async () => {
   } catch (e) { $("#sv-out").textContent = "Erreur : " + e.message; }
 };
 
+let marketData = null, marketSort = { key: "vol24", dir: -1 };
+const fmtUsd = x => x == null ? "—" : x >= 1e6 ? fmtN(x / 1e6, 1) + " M$" : x >= 1e3 ? fmtN(x / 1e3, 0) + " k$" : fmtN(x, 0) + " $";
+const fmtAge = h => h == null ? "—" : h < 1 ? Math.round(h * 60) + " min" : h < 72 ? Math.round(h) + " h" : Math.round(h / 24) + " j";
+function renderMarket() {
+  if (!marketData) return;
+  const s = marketData.summary;
+  $("#k-n").textContent = s.tokens; $("#k-dead").textContent = s.dead; $("#k-deadb").textContent = s.dead_boosted;
+  $("#k-vol").textContent = s.suspicious_volume; $("#k-young").textContent = s.young;
+  $("#k-time").textContent = "relevé à " + new Date(s.fetched_at * 1000).toLocaleTimeString("fr-FR");
+  const cols = [["symbol", "Token"], ["mcap", "Mcap"], ["liq", "Liquidité"], ["vol24", "Vol. 24 h"], ["chg1h", "1 h"],
+    ["chg24", "24 h"], ["age_h", "Âge"], ["ratio", "Achats / ventes"], ["boost", "Boosts"], ["flags", "Signaux"]];
+  let rows = marketData.tokens.map(r => ({ ...r, ratio: r.sells24 ? r.buys24 / r.sells24 : null }));
+  if ($("#k-hide").checked) rows = rows.filter(r => !r.flags.includes("mort"));
+  const k = marketSort.key;
+  rows.sort((a, b) => {
+    const x = k === "flags" ? a.flags.length : a[k], y = k === "flags" ? b.flags.length : b[k];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * marketSort.dir;
+  });
+  const pct = v => v == null ? "—" : `<span class="${cls(v)}">${(v > 0 ? "+" : "") + fmtN(v, 0)} %</span>`;
+  $("#k-table").innerHTML = "<tr>" + cols.map(([c, l]) => `<th class="sort ${["symbol", "flags"].includes(c) ? "" : "n"}" data-k="${c}">${l}${marketSort.key === c ? (marketSort.dir < 0 ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr>" +
+    rows.map(r => `<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.symbol)}</a> <span class="muted mono">${short(r.address)}</span></td>
+      <td class="n">${fmtUsd(r.mcap)}</td><td class="n">${fmtUsd(r.liq)}</td><td class="n">${fmtUsd(r.vol24)}</td>
+      <td class="n">${pct(r.chg1h)}</td><td class="n">${pct(r.chg24)}</td><td class="n">${fmtAge(r.age_h)}</td>
+      <td class="n">${r.buys24 == null ? "—" : fmtN(r.buys24) + " / " + fmtN(r.sells24)}</td><td class="n">${r.boost ?? ""}</td>
+      <td style="white-space:normal">${r.flags.map(f => `<span class="flag ${f === "mort" ? "mort" : ["liquidité faible", "volume suspect"].includes(f) ? "danger" : ""}">${esc(f)}</span>`).join("")}</td></tr>`).join("");
+  document.querySelectorAll("#k-table th.sort").forEach(th => th.onclick = () => {
+    marketSort = { key: th.dataset.k, dir: marketSort.key === th.dataset.k ? -marketSort.dir : -1 }; renderMarket();
+  });
+}
+async function refreshMarket() {
+  try { marketData = await api("/api/market"); renderMarket(); }
+  catch (e) { $("#k-table").innerHTML = `<tr><td class="neg">Données DexScreener indisponibles : ${esc(e.message)}</td></tr>`; }
+}
+$("#k-hide").onchange = renderMarket;
+
 function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR"); }
 async function refreshAll() { await Promise.allSettled([refreshStatus(), refreshTokens(), refreshCreators()]); }
 tick(); setInterval(tick, 1000);
 refreshAll(); setInterval(refreshAll, 10000);
 refreshBtc(); setInterval(refreshBtc, 300000);
+refreshMarket(); setInterval(refreshMarket, 60000);
 </script>
 </body>
 </html>

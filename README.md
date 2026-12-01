@@ -9,6 +9,7 @@ Rien ici n'envoie de transaction : on collecte, on analyse et on backteste.
 | `rugtrack.analyze` | Détection des rugs et profil des créateurs : lanceurs en série, ruggers récidivistes, délai avant dump |
 | `rugtrack.backtest` | Stratégie **ruggers** : entrer juste après le lancement d'un rugger récidiviste et sortir avant son dump |
 | `rugtrack.survivors` | Stratégie **survivants** : acheter les tokens qui tiennent leurs premières minutes, avec take-profit, stop et stop suiveur |
+| `rugtrack.market` | Relevé en direct des memecoins Solana promus sur DexScreener, avec des signaux de risque (mort, liquidité faible, volume suspect) |
 | `rugtrack.btc` | Bitcoin : données Kraken, six stratégies backtestées (tendance, ciblage de volatilité, RSI…), DCA, funding |
 | `rugtrack.dashboard` | Interface web locale qui réunit tout (http://localhost:8765) |
 
@@ -27,8 +28,9 @@ python3 -m venv .venv && .venv/bin/pip install websockets pytest
 .venv/bin/python -m rugtrack.dashboard   # puis http://localhost:8765
 ```
 
-L'interface a quatre onglets :
+L'interface a cinq onglets :
 - **Vue d'ensemble** : état du collecteur, BTC, funding, derniers tokens.
+- **Marché** : memecoins Solana promus sur DexScreener, avec leurs signaux de risque, un tri par colonne et l'option de masquer les tokens morts.
 - **Memecoins** : démarrer ou arrêter le collecteur, créateurs en série, ruggers, backtest paramétrable.
 - **Bitcoin** : six stratégies backtestées sur les données journalières Kraken, DCA, funding du perpétuel.
 - **Stratégies** : synthèse des recherches, avec les sources.

@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import analyze, backtest, btc, db, survivors
+from . import analyze, backtest, btc, db, market, survivors
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -24,6 +24,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("PORT", 8765))
 
 _btc_cache = {"t": 0, "data": None}
+_market_cache = {"t": 0, "data": None}
 
 
 def collector_pid():
@@ -118,6 +119,13 @@ def api_btc():
     return _btc_cache["data"]
 
 
+def api_market():
+    if time.time() - _market_cache["t"] > 60 or _market_cache["data"] is None:
+        _market_cache["data"] = market.fetch()
+        _market_cache["t"] = time.time()
+    return _market_cache["data"]
+
+
 def start_collector():
     if collector_pid():
         return {"ok": True, "pid": collector_pid(), "msg": "déjà en marche"}
@@ -143,6 +151,7 @@ ROUTES = {
     "/api/backtest": api_backtest,
     "/api/survivors": api_survivors,
     "/api/btc": lambda qs: api_btc(),
+    "/api/market": lambda qs: api_market(),
 }
 
 
