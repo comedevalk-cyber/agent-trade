@@ -194,6 +194,17 @@ Le critère « 1 SOL de frais pour 50 k$ de volume » n'est pas appliqué, faute
 
 Sur l'historique, une graduation après au moins 10 minutes réduit nettement les effondrements dans les 30 minutes qui suivent : 20 à 44 % de tokens morts, contre 57 à 71 % pour les graduations plus rapides. Le prix médian 30 minutes après reste toutefois sous le prix d'ouverture.
 
+**Cinquième stratégie, « IA (Claude) »** (`--strategy ia`, [rugtrack/ai_trader.py](rugtrack/ai_trader.py)) :
+- **Le principe** : toutes les 5 minutes, Claude (Opus 5.5) reçoit un instantané JSON (capital, positions, derniers trades, jusqu'à 25 tokens candidats déjà filtrés). Il répond en JSON imposé par un schéma : achats avec une conviction de 1 à 3, ventes, et un commentaire.
+- **Les garde-fous restent dans le code** :
+  - taille = conviction × 5 % du capital, 10 positions au plus ;
+  - adresses limitées à la liste fournie ;
+  - stop de sécurité à −30 %, et vente des tokens morts.
+- **Sécurité** : les noms de tokens sont nettoyés, et le prompt demande de ne jamais obéir à un texte qui s'y trouverait.
+- **En cas de refus du modèle** : repli automatique côté serveur (`fallbacks: "default"`), et aucun trade en cas d'échec.
+- **Identifiants** : `ANTHROPIC_API_KEY` dans l'environnement qui lance l'interface ou la simulation.
+- **Coût indicatif** : environ 0,03 à 0,05 $ par décision, soit 10 à 15 $ par jour à une décision toutes les 5 minutes. Le coût réel est affiché dans l'onglet.
+
 L'onglet Simulation compare les stratégies côte à côte.
 
 L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour la deuxième stratégie). Les règles se modifient dans `STRATEGIES` ([rugtrack/paper.py](rugtrack/paper.py)).

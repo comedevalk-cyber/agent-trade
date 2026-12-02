@@ -127,6 +127,7 @@ a { color: var(--accent); }
     <h2>Comparaison des stratégies</h2>
     <div class="scroll"><table id="p-compare"></table></div>
     <p style="margin:10px 0 0"><span class="muted" style="font-size:12px">Stratégie affichée ci-dessous :</span>
+      <button class="act" data-strat="ia">IA (Claude)</button>
       <button class="act" data-strat="momentum">Hausse sur 1 h</button>
       <button class="act" data-strat="volume">Pic de volume</button>
       <button class="act" data-strat="suiveur">Hausse 1 h + suiveur x1,2 (20 pos.)</button>
@@ -151,6 +152,10 @@ a { color: var(--accent); }
       <pre id="p-log"></pre>
     </div>
     <div class="card"><h2>Capital fictif (€)</h2><div id="p-curve"><p class="muted">Pas encore de données.</p></div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px" id="p-ai-card" hidden>
+    <h2>Décisions de l'IA <span class="muted" style="font-weight:400;font-size:12px" id="p-ai-cost"></span></h2>
+    <div id="p-ai"></div>
   </div>
   <div class="card" style="margin-bottom:18px"><h2>Positions ouvertes</h2><div class="scroll"><table id="p-pos"></table></div></div>
   <div class="card" style="margin-bottom:18px"><h2>Trades clos</h2><div class="scroll"><table id="p-trades"></table></div></div>
@@ -535,6 +540,19 @@ async function refreshPaper() {
   $("#p-log").textContent = (d.log || []).join("\n") || "(journal vide)";
   const c0 = d.config;
   $("#p-rules").innerHTML = rulesHtml(c0);
+  $("#p-ai-card").hidden = c0.entry !== "ai";
+  if (c0.entry === "ai") {
+    $("#p-ai-cost").textContent = d.ai_cost_usd == null ? "" : `coût cumulé de l'API : ${fmtN(d.ai_cost_usd, 2)} $`;
+    const log = d.ai_log || [];
+    $("#p-ai").innerHTML = log.length ? log.map(e => {
+      const when = new Date(e.t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+      if (e.erreur) return `<p style="margin:0 0 10px"><b>${when}</b> <span class="neg">${esc(e.erreur)}</span></p>`;
+      const acts = [...(e.achats || []).map(a => `<li><span class="pos">achat</span> <b>${esc(a.symbole)}</b> (conviction ${a.conviction}) : ${esc(a.raison)}</li>`),
+                    ...(e.ventes || []).map(v => `<li><span class="neg">vente</span> <b>${esc(v.symbole)}</b> : ${esc(v.raison)}</li>`)];
+      return `<div style="margin:0 0 12px"><b>${when}</b> <span class="muted">(${e.candidats} candidats, ${fmtN(e.cout_usd, 3)} $)</span>
+        <p style="margin:4px 0">${esc(e.commentaire)}</p>${acts.length ? `<ul style="margin:4px 0;padding-left:18px">${acts.join("")}</ul>` : '<p class="muted" style="margin:0">Aucun achat ni vente.</p>'}</div>`;
+    }).join("") : '<p class="muted">Pas encore de décision. Une décision est demandée à Claude toutes les 5 minutes.</p>';
+  }
   if (!d.summary) {
     ["#p-eq", "#p-ret", "#p-open", "#p-closed", "#p-dd", "#p-time"].forEach(k => $(k).textContent = "—");
     $("#p-pos").innerHTML = '<tr><td class="muted">Clique sur « Démarrer » pour lancer la simulation avec 100 € fictifs.</td></tr>';
@@ -562,7 +580,9 @@ async function refreshPaper() {
 
 }
 function rulesHtml(c) {
-  const entry = c.entry === "antirug"
+  const entry = c.entry === "ai"
+    ? `Entrée et sortie décidées par Claude (Opus 5.5) toutes les ${Math.round(c.ai_interval_s / 60)} min, parmi les tokens avec un pool d'au moins ${fmtN(c.min_liq / 1000)} k$ et pas « mort » ; taille = conviction (1 à 3) × 5 % du capital, ${c.max_positions} positions maximum. Le code garde le stop de sécurité.`
+    : c.entry === "antirug"
     ? `Entrée (anti-rug) : token créé depuis au moins ${c.min_age_min} min, gradué au moins ${c.min_bond_min} min après sa création (mesuré par notre collecteur), au moins ${fmtN(c.min_vol24 / 1000)} k$ de volume sur 24 h ; pool d'au moins ${fmtN(c.min_liq / 1000)} k$, pas « mort ». Critère des frais non appliqué (pas de source gratuite).`
     : c.entry === "volume"
     ? `Entrée : volume des 5 dernières minutes au moins ${c.spike_ratio}× la moyenne par 5 min de la dernière heure, au moins ${fmtN(c.min_vol5m / 1000)} k$ échangés en 5 min, prix en hausse sur 5 min ; pool d'au moins ${fmtN(c.min_liq / 1000)} k$ (≥ ${fmtN(c.min_liq_ratio * 100)} % du mcap), token de ${c.min_age_h} h à ${c.max_age_h} h, pas « mort ». Les plus gros pics d'abord.`
@@ -570,7 +590,9 @@ function rulesHtml(c) {
   return [
     `Capital de départ : ${fmtN(c.capital)} € fictifs ; ${fmtN(c.position_frac * 100)} % du capital par position, ${c.max_positions} positions maximum.`,
     entry,
-    `Sortie : objectif x${c.tp}, stop −${fmtN(c.stop * 100)} %, stop suiveur −${fmtN(c.trail_drop * 100)} % depuis le pic une fois x${c.trail_arm} atteint, token « mort », ou ${c.max_hold_h} h maximum. Pas de rachat du même token avant ${c.cooldown_h} h.`,
+    c.entry === "ai"
+      ? `Sortie : décidée par Claude ; le code vend de toute façon à −${fmtN(c.stop * 100)} % (stop de sécurité), si le token est « mort », ou après ${c.max_hold_h} h.`
+      : `Sortie : objectif x${c.tp}, stop −${fmtN(c.stop * 100)} %, stop suiveur −${fmtN(c.trail_drop * 100)} % depuis le pic une fois x${c.trail_arm} atteint, token « mort », ou ${c.max_hold_h} h maximum. Pas de rachat du même token avant ${c.cooldown_h} h.`,
     `Coûts : ${fmtN(c.fee * 100, 1)} % de frais + ${fmtN(c.slippage * 100, 1)} % de slippage, à l'achat et à la vente.`,
   ].map(x => `<li>${x}</li>`).join("");
 }

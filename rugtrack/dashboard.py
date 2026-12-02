@@ -196,7 +196,8 @@ def api_paper(qs):
     curve = state["equity"][::step] + ([state["equity"][-1]] if state["equity"] else [])
     return {**base, "summary": paper.summary(state), "config": state["config"],
             "positions": [{"address": a, **p} for a, p in state["positions"].items()],
-            "closed": state["closed"][-50:][::-1], "curve": curve, "started": state["started"]}
+            "closed": state["closed"][-50:][::-1], "curve": curve, "started": state["started"],
+            "ai_log": state.get("ai_log", [])[-15:][::-1], "ai_cost_usd": state.get("ai_cost_usd")}
 
 
 def api_paper_compare(qs):

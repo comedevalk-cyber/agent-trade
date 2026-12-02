@@ -24,7 +24,7 @@ stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
 Stratégie « suiveur » : exactement les entrées de « momentum », mais un stop suiveur activé dès x1,2
 avec un recul de 15 % (au lieu de x1,5 et 25 %), et 20 positions de 5 % (au lieu de 10 de 10 %).
 
-Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur|antirug] [--interval 15]   (Ctrl+C pour arrêter)
+Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur|antirug|ia] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -69,6 +69,7 @@ class PaperCfg:
     min_bond_min: float = 10.0      # anti-rug : temps minimal entre création et graduation (minutes)
     min_vol24: float = 50_000.0     # anti-rug : volume minimal sur 24 h ($)
     min_fee_per_50k: float = 0.0    # anti-rug : SOL de frais payés pour 50 k$ de volume (0 = critère inactif)
+    ai_interval_s: float = 300.0    # IA : une décision de Claude toutes les 5 minutes
 
 
 STRATEGIES = {
@@ -83,7 +84,11 @@ STRATEGIES = {
 # cf. fees.py ; clé Helius conseillée) ; sorties de « suiveur ».
 STRATEGIES["antirug"] = PaperCfg(entry="antirug", min_age_h=0.0, trail_arm=1.2, trail_drop=0.15,
                                  max_positions=20, position_frac=0.05, min_fee_per_50k=1.0)
-LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)",
+# Trader IA : Claude choisit achats et ventes parmi les candidats (cf. ai_trader.py). Le code garde le stop
+# de sécurité à -30 % et la sortie des tokens morts ; pas d'objectif ni de stop suiveur imposés.
+STRATEGIES["ia"] = PaperCfg(entry="ai", min_age_h=0.0, tp=1e9, trail_arm=1e9, max_positions=10,
+                            position_frac=0.05, ai_interval_s=300.0)
+LABELS = {"ia": "IA (Claude)", "momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)",
           "antirug": "Anti-rug (10 min, 50 k$)"}
 
 
@@ -102,7 +107,17 @@ def new_state(cfg: PaperCfg, now: float) -> dict:
             "closed": [], "last_exit": {}, "equity": [[now, cfg.capital]], "ticks": 0}
 
 
+def ai_candidate(r: dict, cfg: PaperCfg) -> bool:
+    """Garde-fous de base pour les tokens proposés à l'IA : prix connu, pool liquide, pas « mort »."""
+    liq, mcap, age = r.get("liq"), r.get("mcap"), r.get("age_h")
+    return (r.get("price") is not None and bool(liq) and bool(mcap) and age is not None
+            and "mort" not in r.get("flags", []) and liq >= cfg.min_liq and liq / mcap >= cfg.min_liq_ratio
+            and age <= cfg.max_age_h)
+
+
 def eligible(r: dict, cfg: PaperCfg) -> bool:
+    if cfg.entry == "ai":
+        return bool(r.get("ai_buy")) and ai_candidate(r, cfg)
     liq, mcap, age = r.get("liq"), r.get("mcap"), r.get("age_h")
     if r.get("price") is None or not liq or not mcap or age is None or "mort" in r["flags"]:
         return False
@@ -127,6 +142,8 @@ def eligible(r: dict, cfg: PaperCfg) -> bool:
 
 
 def rank_key(r: dict, cfg: PaperCfg) -> float:
+    if cfg.entry == "ai":
+        return r.get("ai_size") or 0
     if cfg.entry == "volume":
         return spike(r)
     if cfg.entry == "antirug":
@@ -149,8 +166,10 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
             pos["peak"] = max(pos["peak"], r["price"])
         price, entry = pos["last_price"], pos["entry_price"]
         reason = None
-        if r and "mort" in r["flags"]:
+        if r and "mort" in r.get("flags", []):
             reason = "token mort"
+        elif r and r.get("ai_sell"):
+            reason = "décision IA"
         elif price >= cfg.tp * entry:
             reason = "objectif"
         elif price <= (1 - cfg.stop) * entry:
@@ -175,8 +194,9 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
     for r in cands:
         if len(state["positions"]) >= cfg.max_positions:
             break
-        size = min(cfg.position_frac * equity(state), state["cash"])
-        if size < 0.5 * cfg.position_frac * equity(state) or size <= 0:
+        frac = r.get("ai_size") or cfg.position_frac
+        size = min(frac * equity(state), state["cash"])
+        if size < 0.5 * frac * equity(state) or size <= 0:
             break
         state["cash"] -= size
         state["positions"][r["address"]] = {
@@ -185,7 +205,7 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
             "entry_liq": r["liq"], "entry_age_h": r["age_h"], "entry_chg1h": r.get("chg1h"),
             "entry_spike": spike(r),
         }
-        signal_txt = (f"volume 5 min x{spike(r):.1f}" if cfg.entry == "volume"
+        signal_txt = ("décision IA" if cfg.entry == "ai" else f"volume 5 min x{spike(r):.1f}" if cfg.entry == "volume"
                       else f"graduation en {(r['migrated_ts'] - r['created_ts']) / 60:.0f} min, volume {r['vol24']:,.0f} $, "
                            f"frais {r.get('fee_per_50k') or 0:.2f} SOL / 50 k$"
                       if cfg.entry == "antirug" else f"1 h {r['chg1h']:+.0f} %")
@@ -254,6 +274,9 @@ def tick(path=STATE, strategy="momentum"):
                              r["symbol"], m["fee_per_50k"] or 0, m["transactions"])
                 except Exception as e:
                     log.warning("frais de %s non mesurés : %s", r["symbol"], e)
+    if cfg.entry == "ai":   # Claude décide (au plus une fois par intervalle) ; le code applique dans les garde-fous
+        from . import ai_trader
+        ai_trader.maybe_decide(state, rows, cfg, time.time(), ai_candidate)
     events = step(state, rows, time.time(), cfg)
     save(state, path)
     return state, events

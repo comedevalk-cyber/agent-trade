@@ -2,3 +2,4 @@ websockets>=17,<18
 duckdb>=2,<3
 pytest>=9,<10
 numpy>=2,<3
+anthropic>=1,<2
