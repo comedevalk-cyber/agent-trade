@@ -22,7 +22,7 @@ avec au moins 5 k$ échangés en 5 min et un prix en hausse sur 5 min ; token d'
 stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
 
 Stratégie « suiveur » : exactement les entrées de « momentum », mais un stop suiveur activé dès x1,2
-avec un recul de 15 % (au lieu de x1,5 et 25 %), pour mesurer ce seul changement en conditions réelles.
+avec un recul de 15 % (au lieu de x1,5 et 25 %), et 20 positions de 5 % (au lieu de 10 de 10 %).
 
 Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
@@ -70,10 +70,11 @@ class PaperCfg:
 STRATEGIES = {
     "momentum": PaperCfg(),
     "volume": PaperCfg(entry="volume", min_age_h=0.5, stop=0.15, trail_arm=1.2, trail_drop=0.20, max_hold_h=6.0),
-    # Mêmes entrées que « momentum », seul le stop suiveur change : activé dès x1,2, recul de 15 %
-    "suiveur": PaperCfg(trail_arm=1.2, trail_drop=0.15),
+    # Mêmes entrées que « momentum », mais stop suiveur activé dès x1,2 (recul de 15 %)
+    # et 20 positions de 5 % au lieu de 10 positions de 10 %
+    "suiveur": PaperCfg(trail_arm=1.2, trail_drop=0.15, max_positions=20, position_frac=0.05),
 }
-LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2"}
+LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)"}
 
 
 def state_path(strategy: str) -> Path:
