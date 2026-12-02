@@ -177,7 +177,13 @@ La simulation part de 100 € fictifs et applique des règles précises aux prix
 - **Sortie** : objectif x2, stop −30 %, stop suiveur, token mort, ou 24 h maximum.
 - **Coûts** : 0,3 % de frais et 1 % de slippage par côté.
 
-L'état est enregistré dans `data/paper.json`, et les règles se modifient dans `PaperCfg` ([rugtrack/paper.py](rugtrack/paper.py)).
+**Deuxième stratégie, « pic de volume »** (`--strategy volume`). Elle s'inspire de l'idée VOLUME_CLIMAX publiée par parasol.so, la seule de leurs 8 stratégies à afficher un gain, avec des exécutions parfaites.
+- **Entrée** : le volume des 5 dernières minutes vaut au moins 3 fois la moyenne par tranche de 5 minutes de la dernière heure, avec au moins 5 k$ échangés et un prix en hausse sur 5 minutes. Le token a au moins 30 minutes.
+- **Sortie** : stop −15 %, stop suiveur −20 % une fois ×1,2 atteint, objectif ×2, ou 6 h maximum.
+
+L'onglet Simulation compare les deux stratégies côte à côte.
+
+L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour la deuxième stratégie). Les règles se modifient dans `STRATEGIES` ([rugtrack/paper.py](rugtrack/paper.py)).
 
 ## Limites connues
 

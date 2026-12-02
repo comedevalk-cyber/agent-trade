@@ -82,3 +82,38 @@ def test_max_positions_and_summary():
     assert "T14" in s["positions"] and "T0" not in s["positions"]   # les plus fortes hausses d'abord
     sm = summary(s)
     assert sm["open"] == 10 and abs(sm["equity"] - (100 - 100 * 0.1 * COST * 10) ) < 1.0
+
+
+# --- stratégie « pic de volume » ---
+from rugtrack.paper import STRATEGIES, eligible, spike, state_path
+
+VOL = STRATEGIES["volume"]
+
+
+def vrow(addr, vol5m, vol1h, chg5m=5, age_h=2, price=1.0):
+    r = row(addr, price, age_h=age_h)
+    r.update(vol5m=vol5m, vol1h=vol1h, chg5m=chg5m)
+    return r
+
+
+def test_volume_spike_entry_rules():
+    assert spike(vrow("A", 12_000, 24_000)) == 6.0              # 12 k$ contre 2 k$ par 5 min en moyenne
+    assert eligible(vrow("A", 12_000, 24_000), VOL)
+    assert not eligible(vrow("B", 6_000, 48_000), VOL)          # x1,5 seulement : pas un pic
+    assert not eligible(vrow("C", 3_000, 6_000), VOL)           # pic, mais moins de 5 k$ échangés
+    assert not eligible(vrow("D", 12_000, 24_000, chg5m=-3), VOL)   # volume en baisse de prix
+    assert not eligible(vrow("E", 12_000, 24_000, age_h=0.2), VOL)  # moins de 30 min
+    assert not eligible(vrow("F", None, None), VOL)              # pas de volume récent
+
+
+def test_volume_strategy_tighter_exits():
+    s = new_state(VOL, 0)
+    step(s, {"A": vrow("A", 12_000, 24_000)}, 0, VOL)
+    assert "A" in s["positions"]
+    step(s, {"A": vrow("A", 12_000, 24_000, price=0.84)}, 15, VOL)   # -16 % : stop à -15 %
+    assert s["closed"][0]["reason"] == "stop"
+
+
+def test_state_files_are_separate():
+    assert state_path("momentum").name == "paper.json"
+    assert state_path("volume").name == "paper_volume.json"

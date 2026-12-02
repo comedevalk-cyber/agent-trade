@@ -122,6 +122,13 @@ a { color: var(--accent); }
 <section id="paper">
   <p class="note">Simulation en <b>argent fictif</b> : aucune transaction réelle. Les règles ci-dessous sont appliquées toutes les 15 secondes
     aux prix DexScreener en direct, frais et slippage compris. Ce n'est pas un conseil d'achat.</p>
+  <div class="card" style="margin-bottom:18px">
+    <h2>Comparaison des stratégies</h2>
+    <div class="scroll"><table id="p-compare"></table></div>
+    <p style="margin:10px 0 0"><span class="muted" style="font-size:12px">Stratégie affichée ci-dessous :</span>
+      <button class="act" data-strat="momentum">Hausse sur 1 h</button>
+      <button class="act" data-strat="volume">Pic de volume</button></p>
+  </div>
   <div class="grid">
     <div class="card kpi"><div class="l">Capital fictif</div><div class="v" id="p-eq">…</div></div>
     <div class="card kpi"><div class="l">Performance</div><div class="v" id="p-ret">…</div></div>
@@ -132,7 +139,7 @@ a { color: var(--accent); }
   </div>
   <div class="row">
     <div class="card">
-      <h2>Simulation <span id="p-pill" class="pill">…</span></h2>
+      <h2>Simulation « <span id="p-name">…</span> » <span id="p-pill" class="pill">…</span></h2>
       <p style="margin:0 0 10px">
         <button class="act primary" id="p-start">Démarrer</button>
         <button class="act" id="p-stop">Arrêter</button>
@@ -473,11 +480,31 @@ $("#k-hide").onchange = renderMarket;
 
 function dur(sec) { const h = sec / 3600; return h < 1 ? Math.round(sec / 60) + " min" : h < 48 ? fmtN(h, 1) + " h" : fmtN(h / 24, 1) + " j"; }
 const eur = x => x == null ? "—" : fmtN(x, 2) + " €";
+let paperStrategy = "momentum";
+try { paperStrategy = localStorage.getItem("paperStrategy") || "momentum"; } catch (e) {}
+document.querySelectorAll("button[data-strat]").forEach(b => b.onclick = () => {
+  paperStrategy = b.dataset.strat; try { localStorage.setItem("paperStrategy", paperStrategy); } catch (e) {}
+  refreshPaper();
+});
+async function refreshCompare() {
+  let rows; try { rows = await api("/api/paper/compare"); } catch (e) { return; }
+  $("#p-compare").innerHTML = "<tr><th>Stratégie</th><th>État</th><th class=n>Capital</th><th class=n>Performance</th><th class=n>Trades clos</th><th class=n>Gagnants</th><th class=n>Réalisé</th><th class=n>Drawdown max</th><th class=n>Durée</th></tr>" +
+    rows.map(r => { const s = r.summary; return `<tr><td><b>${esc(r.label)}</b></td>
+      <td><span class="pill ${r.running ? "on" : "off"}">${r.running ? "en marche" : "arrêtée"}</span></td>` + (s ?
+      `<td class="n">${eur(s.equity)}</td><td class="n ${cls(s.return)}">${fmtP(s.return)}</td><td class="n">${s.closed}</td>
+       <td class="n">${s.win_rate == null ? "—" : fmtP(s.win_rate, 0).replace("+", "")}</td><td class="n ${cls(s.realized)}">${(s.realized > 0 ? "+" : "") + eur(s.realized)}</td>
+       <td class="n neg">${fmtP(s.max_drawdown)}</td><td class="n">${dur(s.running_h * 3600)}</td>` : '<td colspan="7" class="muted">pas encore lancée</td>') + "</tr>"; }).join("");
+}
 async function refreshPaper() {
-  let d; try { d = await api("/api/paper"); } catch (e) { return; }
+  refreshCompare();
+  document.querySelectorAll("button[data-strat]").forEach(b => b.classList.toggle("primary", b.dataset.strat === paperStrategy));
+  let d; try { d = await api("/api/paper?strategy=" + paperStrategy); } catch (e) { return; }
+  $("#p-name").textContent = d.label;
   $("#p-pill").className = "pill " + (d.running ? "on" : "off");
   $("#p-pill").textContent = d.running ? "en marche (PID " + d.pid + ")" : "arrêtée";
   $("#p-log").textContent = (d.log || []).join("\n") || "(journal vide)";
+  const c0 = d.config;
+  $("#p-rules").innerHTML = rulesHtml(c0);
   if (!d.summary) {
     ["#p-eq", "#p-ret", "#p-open", "#p-closed", "#p-dd", "#p-time"].forEach(k => $(k).textContent = "—");
     $("#p-pos").innerHTML = '<tr><td class="muted">Clique sur « Démarrer » pour lancer la simulation avec 100 € fictifs.</td></tr>';
@@ -502,18 +529,24 @@ async function refreshPaper() {
     d.closed.map(t => `<tr><td>${esc(t.symbol)}</td><td class="n">${eur(t.size)}</td><td class="n ${cls(t.pnl)}">${(t.pnl > 0 ? "+" : "") + eur(t.pnl)}</td>
       <td class="n ${cls(t.ret)}">${fmtP(t.ret)}</td><td>${esc(t.reason)}</td><td class="n">${dur(t.exit_ts - t.entry_ts)}</td></tr>`).join("")
     : '<tr><td class="muted">Aucun trade clos pour l\'instant.</td></tr>';
-  $("#p-rules").innerHTML = [
+
+}
+function rulesHtml(c) {
+  const entry = c.entry === "volume"
+    ? `Entrée : volume des 5 dernières minutes au moins ${c.spike_ratio}× la moyenne par 5 min de la dernière heure, au moins ${fmtN(c.min_vol5m / 1000)} k$ échangés en 5 min, prix en hausse sur 5 min ; pool d'au moins ${fmtN(c.min_liq / 1000)} k$ (≥ ${fmtN(c.min_liq_ratio * 100)} % du mcap), token de ${c.min_age_h} h à ${c.max_age_h} h, pas « mort ». Les plus gros pics d'abord.`
+    : `Entrée : token avec un pool d'au moins ${fmtN(c.min_liq / 1000)} k$ de liquidité (≥ ${fmtN(c.min_liq_ratio * 100)} % du mcap), âgé de ${c.min_age_h} h à ${c.max_age_h} h, en hausse sur 1 h, sans signal « mort » ni « volume suspect ». Les plus fortes hausses d'abord.`;
+  return [
     `Capital de départ : ${fmtN(c.capital)} € fictifs ; ${fmtN(c.position_frac * 100)} % du capital par position, ${c.max_positions} positions maximum.`,
-    `Entrée : token avec un pool d'au moins ${fmtN(c.min_liq / 1000)} k$ de liquidité, soit ${fmtN(c.min_liq_ratio * 100)} % du mcap ou plus, âgé de ${c.min_age_h} h à ${c.max_age_h} h, en hausse sur 1 h, sans signal « mort » ni « volume suspect ». Les plus fortes hausses d'abord.`,
+    entry,
     `Sortie : objectif x${c.tp}, stop −${fmtN(c.stop * 100)} %, stop suiveur −${fmtN(c.trail_drop * 100)} % depuis le pic une fois x${c.trail_arm} atteint, token « mort », ou ${c.max_hold_h} h maximum. Pas de rachat du même token avant ${c.cooldown_h} h.`,
     `Coûts : ${fmtN(c.fee * 100, 1)} % de frais + ${fmtN(c.slippage * 100, 1)} % de slippage, à l'achat et à la vente.`,
   ].map(x => `<li>${x}</li>`).join("");
 }
-$("#p-start").onclick = async () => { await api("/api/paper/start", { method: "POST" }); setTimeout(refreshPaper, 3000); };
-$("#p-stop").onclick = async () => { await api("/api/paper/stop", { method: "POST" }); setTimeout(refreshPaper, 1500); };
+$("#p-start").onclick = async () => { await api("/api/paper/start?strategy=" + paperStrategy, { method: "POST" }); setTimeout(refreshPaper, 3000); };
+$("#p-stop").onclick = async () => { await api("/api/paper/stop?strategy=" + paperStrategy, { method: "POST" }); setTimeout(refreshPaper, 1500); };
 $("#p-reset").onclick = async () => {
-  if (!confirm("Effacer la simulation en cours et repartir de 100 € fictifs ?")) return;
-  await api("/api/paper/reset", { method: "POST" }); refreshPaper();
+  if (!confirm("Effacer la simulation « " + $("#p-name").textContent + " » et repartir de 100 € fictifs ?")) return;
+  await api("/api/paper/reset?strategy=" + paperStrategy, { method: "POST" }); refreshPaper();
 };
 
 function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR"); }

@@ -51,13 +51,13 @@ def collector_pid():
     return pid_alive(PID_FILE)
 
 
-def start_process(module, pid_file, log_file):
+def start_process(module, pid_file, log_file, args=()):
     pid = pid_alive(pid_file)
     if pid:
         return {"ok": True, "pid": pid, "msg": "déjà en marche"}
     DATA.mkdir(exist_ok=True)
     log = open(log_file, "a")
-    p = subprocess.Popen([sys.executable, "-m", module], cwd=ROOT,
+    p = subprocess.Popen([sys.executable, "-m", module, *args], cwd=ROOT,
                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     pid_file.write_text(str(p.pid))
     return {"ok": True, "pid": p.pid}
@@ -168,32 +168,60 @@ def stop_collector():
     return stop_process(PID_FILE)
 
 
-def api_paper():
-    pid = pid_alive(PAPER_PID)
-    if not paper.STATE.exists():
-        return {"running": bool(pid), "pid": pid, "state": None, "log": tail(PAPER_LOG)}
-    state = paper.load()
+def paper_files(strategy):
+    if strategy not in paper.STRATEGIES:
+        raise ValueError(f"stratégie inconnue : {strategy}")
+    if strategy == "momentum":  # noms historiques de la première simulation
+        return PAPER_PID, PAPER_LOG, paper.state_path(strategy)
+    return DATA / f"paper_{strategy}.pid", DATA / f"paper_{strategy}.log", paper.state_path(strategy)
+
+
+def strategy_of(qs):
+    return (qs.get("strategy") or ["momentum"])[0]
+
+
+def api_paper(qs):
+    strategy = strategy_of(qs)
+    pid_file, log_file, state_file = paper_files(strategy)
+    pid = pid_alive(pid_file)
+    base = {"strategy": strategy, "label": paper.LABELS[strategy], "running": bool(pid), "pid": pid,
+            "log": tail(log_file)}
+    if not state_file.exists():
+        return {**base, "summary": None, "config": asdict(paper.STRATEGIES[strategy])}
+    state = paper.load(state_file)
     step = max(1, len(state["equity"]) // 300)
     curve = state["equity"][::step] + ([state["equity"][-1]] if state["equity"] else [])
-    return {"running": bool(pid), "pid": pid, "summary": paper.summary(state), "config": state["config"],
+    return {**base, "summary": paper.summary(state), "config": state["config"],
             "positions": [{"address": a, **p} for a, p in state["positions"].items()],
-            "closed": state["closed"][-50:][::-1], "curve": curve, "started": state["started"],
-            "log": tail(PAPER_LOG)}
+            "closed": state["closed"][-50:][::-1], "curve": curve, "started": state["started"]}
 
 
-def start_paper():
-    return start_process("rugtrack.paper", PAPER_PID, PAPER_LOG)
+def api_paper_compare(qs):
+    out = []
+    for strategy in paper.STRATEGIES:
+        _, _, state_file = paper_files(strategy)
+        pid = pid_alive(paper_files(strategy)[0])
+        s = paper.summary(paper.load(state_file)) if state_file.exists() else None
+        out.append({"strategy": strategy, "label": paper.LABELS[strategy], "running": bool(pid), "summary": s})
+    return out
 
 
-def stop_paper():
-    return stop_process(PAPER_PID, signal.SIGTERM)
+def start_paper(qs):
+    strategy = strategy_of(qs)
+    pid_file, log_file, _ = paper_files(strategy)
+    return start_process("rugtrack.paper", pid_file, log_file, ["--strategy", strategy])
 
 
-def reset_paper():
-    stop_paper()
+def stop_paper(qs):
+    return stop_process(paper_files(strategy_of(qs))[0], signal.SIGTERM)
+
+
+def reset_paper(qs):
+    stop_paper(qs)
     time.sleep(0.5)
-    if paper.STATE.exists():
-        paper.STATE.unlink()
+    state_file = paper_files(strategy_of(qs))[2]
+    if state_file.exists():
+        state_file.unlink()
     return {"ok": True}
 
 
@@ -205,7 +233,8 @@ ROUTES = {
     "/api/survivors": api_survivors,
     "/api/btc": lambda qs: api_btc(),
     "/api/market": lambda qs: api_market(),
-    "/api/paper": lambda qs: api_paper(),
+    "/api/paper": api_paper,
+    "/api/paper/compare": api_paper_compare,
 }
 
 
@@ -239,13 +268,18 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
             return self._send(403, {"error": "origine refusée"})
-        actions = {"/api/collector/start": start_collector, "/api/collector/stop": stop_collector,
+        actions = {"/api/collector/start": lambda qs: start_collector(),
+                   "/api/collector/stop": lambda qs: stop_collector(),
                    "/api/paper/start": start_paper, "/api/paper/stop": stop_paper,
                    "/api/paper/reset": reset_paper}
-        fn = actions.get(urlparse(self.path).path)
+        u = urlparse(self.path)
+        fn = actions.get(u.path)
         if not fn:
             return self._send(404, {"error": "introuvable"})
-        self._send(200, fn())
+        try:
+            self._send(200, fn(parse_qs(u.query)))
+        except ValueError as e:
+            self._send(400, {"error": str(e)})
 
 
 def main():

@@ -16,7 +16,12 @@ Règles par défaut (modifiables dans PaperCfg) :
   x1,5 atteint), token signalé « mort », ou 24 h de détention.
   Coûts : 0,3 % de frais PumpSwap + 1 % de slippage, à l'achat comme à la vente.
 
-Usage :  .venv/bin/python -m rugtrack.paper [--interval 15]     (Ctrl+C pour arrêter)
+Stratégie « volume » (inspirée de VOLUME_CLIMAX, cf. parasol.so) : même sécurité, mais l'entrée se fait
+quand le volume des 5 dernières minutes vaut au moins 3 fois la moyenne par 5 min de la dernière heure,
+avec au moins 5 k$ échangés en 5 min et un prix en hausse sur 5 min ; token d'au moins 30 min ;
+stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
+
+Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -30,7 +35,8 @@ from pathlib import Path
 
 from . import market
 
-STATE = Path(__file__).resolve().parent.parent / "data" / "paper.json"
+DATA = Path(__file__).resolve().parent.parent / "data"
+STATE = DATA / "paper.json"
 log = logging.getLogger("paper")
 
 
@@ -52,6 +58,27 @@ class PaperCfg:
     cooldown_h: float = 24.0
     fee: float = 0.003
     slippage: float = 0.01
+    entry: str = "momentum"        # momentum | volume
+    spike_ratio: float = 3.0       # volume 5 min >= spike_ratio x moyenne par 5 min de la dernière heure
+    min_vol5m: float = 5_000.0
+    min_chg5m: float = 0.0
+
+
+STRATEGIES = {
+    "momentum": PaperCfg(),
+    "volume": PaperCfg(entry="volume", min_age_h=0.5, stop=0.15, trail_arm=1.2, trail_drop=0.20, max_hold_h=6.0),
+}
+LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume"}
+
+
+def state_path(strategy: str) -> Path:
+    return STATE if strategy == "momentum" else DATA / f"paper_{strategy}.json"
+
+
+def spike(r: dict) -> float:
+    """Volume des 5 dernières minutes rapporté à la moyenne par 5 min de la dernière heure."""
+    v5, v1h = r.get("vol5m") or 0, r.get("vol1h") or 0
+    return v5 / (v1h / 12) if v1h > 0 else 0.0
 
 
 def new_state(cfg: PaperCfg, now: float) -> dict:
@@ -60,13 +87,20 @@ def new_state(cfg: PaperCfg, now: float) -> dict:
 
 
 def eligible(r: dict, cfg: PaperCfg) -> bool:
-    liq, mcap, age, chg = r.get("liq"), r.get("mcap"), r.get("age_h"), r.get("chg1h")
-    if r.get("price") is None or not liq or not mcap or age is None or chg is None:
+    liq, mcap, age = r.get("liq"), r.get("mcap"), r.get("age_h")
+    if r.get("price") is None or not liq or not mcap or age is None or "mort" in r["flags"]:
         return False
-    if "mort" in r["flags"] or "volume suspect" in r["flags"]:
+    if not (liq >= cfg.min_liq and liq / mcap >= cfg.min_liq_ratio and cfg.min_age_h <= age <= cfg.max_age_h):
         return False
-    return (liq >= cfg.min_liq and liq / mcap >= cfg.min_liq_ratio
-            and cfg.min_age_h <= age <= cfg.max_age_h and chg > cfg.min_chg1h)
+    if cfg.entry == "volume":
+        return ((r.get("vol5m") or 0) >= cfg.min_vol5m and spike(r) >= cfg.spike_ratio
+                and (r.get("chg5m") or 0) > cfg.min_chg5m)
+    chg = r.get("chg1h")
+    return chg is not None and chg > cfg.min_chg1h and "volume suspect" not in r["flags"]
+
+
+def rank_key(r: dict, cfg: PaperCfg) -> float:
+    return spike(r) if cfg.entry == "volume" else r["chg1h"]
 
 
 def equity(state: dict) -> float:
@@ -103,10 +137,10 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
             state["last_exit"][addr] = now
             del state["positions"][addr]
             events.append(f"VENTE {pos['symbol']} ({reason}) {pnl:+.2f} €")
-    # 2. Entrées, les plus fortes hausses sur 1 h d'abord
+    # 2. Entrées, les signaux les plus forts d'abord (hausse sur 1 h, ou pic de volume)
     cands = sorted((r for a, r in rows.items() if a not in state["positions"] and eligible(r, cfg)
                     and now - state["last_exit"].get(a, -1e18) >= cfg.cooldown_h * 3600),
-                   key=lambda r: -r["chg1h"])
+                   key=lambda r: -rank_key(r, cfg))
     for r in cands:
         if len(state["positions"]) >= cfg.max_positions:
             break
@@ -117,9 +151,12 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
         state["positions"][r["address"]] = {
             "symbol": r["symbol"], "url": r.get("url"), "entry_ts": now, "entry_price": r["price"],
             "size": size, "qty": size * (1 - cost) / r["price"], "peak": r["price"], "last_price": r["price"],
-            "entry_liq": r["liq"], "entry_age_h": r["age_h"], "entry_chg1h": r["chg1h"],
+            "entry_liq": r["liq"], "entry_age_h": r["age_h"], "entry_chg1h": r.get("chg1h"),
+            "entry_spike": spike(r),
         }
-        events.append(f"ACHAT {r['symbol']} {size:.2f} € (liq {r['liq']:,.0f} $, 1 h {r['chg1h']:+.0f} %)")
+        signal_txt = (f"volume 5 min x{spike(r):.1f}" if cfg.entry == "volume"
+                      else f"1 h {r['chg1h']:+.0f} %")
+        events.append(f"ACHAT {r['symbol']} {size:.2f} € (liq {r['liq']:,.0f} $, {signal_txt})")
     state["equity"].append([now, round(equity(state), 4)])
     state["ticks"] += 1
     return events
@@ -141,6 +178,7 @@ def summary(state: dict) -> dict:
 
 
 def load(path=STATE, cfg: PaperCfg | None = None) -> dict:
+    path = Path(path)
     if path.exists():
         return json.loads(path.read_text())
     return new_state(cfg or PaperCfg(), time.time())
@@ -153,8 +191,8 @@ def save(state: dict, path=STATE):
     tmp.replace(path)
 
 
-def tick(path=STATE):
-    state = load(path)
+def tick(path=STATE, strategy="momentum"):
+    state = load(path, STRATEGIES[strategy])
     cfg = PaperCfg(**state["config"])
     rows = {r["address"]: r for r in market.fetch()["tokens"]}
     missing = [a for a in state["positions"] if a not in rows]
@@ -169,7 +207,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--interval", type=float, default=15)
     p.add_argument("--once", action="store_true")
+    p.add_argument("--strategy", choices=sorted(STRATEGIES), default="momentum")
     a = p.parse_args()
+    path = state_path(a.strategy)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     stop = {"sig": None}
 
@@ -179,11 +219,11 @@ def main():
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
-    log.info("simulation démarrée (pid %d, un passage toutes les %.0f s)", os.getpid(), a.interval)
+    log.info("simulation « %s » démarrée (pid %d, un passage toutes les %.0f s)", a.strategy, os.getpid(), a.interval)
     try:
         while True:
             try:
-                state, events = tick()
+                state, events = tick(path, a.strategy)
                 for e in events:
                     log.info(e)
                 s = summary(state)
