@@ -12,7 +12,7 @@ Rien ici n'envoie de transaction : on collecte, on analyse et on backteste.
 | `rugtrack.backtest` | Stratégie **ruggers** : entrer juste après le lancement d'un rugger récidiviste et sortir avant son dump |
 | `rugtrack.survivors` | Stratégie **survivants** : acheter les tokens qui tiennent leurs premières minutes, avec take-profit, stop et stop suiveur |
 | `rugtrack.market` | Relevé en direct des memecoins Solana promus sur DexScreener, avec des signaux de risque (mort, liquidité faible, volume suspect) |
-| `rugtrack.paper` | Simulation en argent fictif : règles d'entrée et de sortie appliquées chaque minute aux prix en direct, frais compris |
+| `rugtrack.paper` | Simulation en argent fictif : règles d'entrée et de sortie appliquées toutes les 15 s aux prix en direct, frais compris |
 | `rugtrack.btc` | Bitcoin : données Kraken, six stratégies backtestées (tendance, ciblage de volatilité, RSI…), DCA, funding |
 | `rugtrack.dashboard` | Interface web locale qui réunit tout (http://localhost:8765) |
 
@@ -140,7 +140,7 @@ Citation : loopholetape, « pump.fun launches with outcomes », 2026, CC BY 4.0,
 ## 6. Simulation en argent fictif
 
 ```bash
-.venv/bin/python -m rugtrack.paper            # un passage par minute, Ctrl+C pour arrêter
+.venv/bin/python -m rugtrack.paper            # un passage toutes les 15 s, Ctrl+C pour arrêter
 ```
 
 On peut aussi utiliser l'onglet **Simulation** de l'interface (Démarrer / Arrêter / Repartir de 100 €).

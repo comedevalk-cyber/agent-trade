@@ -16,7 +16,7 @@ Règles par défaut (modifiables dans PaperCfg) :
   x1,5 atteint), token signalé « mort », ou 24 h de détention.
   Coûts : 0,3 % de frais PumpSwap + 1 % de slippage, à l'achat comme à la vente.
 
-Usage :  .venv/bin/python -m rugtrack.paper [--interval 60]     (Ctrl+C pour arrêter)
+Usage :  .venv/bin/python -m rugtrack.paper [--interval 15]     (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -167,7 +167,7 @@ def tick(path=STATE):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--interval", type=float, default=60)
+    p.add_argument("--interval", type=float, default=15)
     p.add_argument("--once", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
