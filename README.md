@@ -137,6 +137,33 @@ Citation : loopholetape, « pump.fun launches with outcomes », 2026, CC BY 4.0,
 
 **Conclusion** : l'historique d'un créateur est un excellent filtre *défensif*, c'est-à-dire une liste noire. Il ne donne pas d'avantage *offensif*.
 
+## 5 bis. Backtest après graduation
+
+```bash
+.venv/bin/python -m rugtrack.hf_download --subset graduation_pools
+.venv/bin/python -m rugtrack.grad_backtest
+```
+
+Ce backtest porte sur 31 855 pools PumpSwap ouverts après une graduation, avec 140 variantes. Le choix de la meilleure variante se fait sur la période avant le 16 octobre, puis elle est jugée sur la période d'après.
+- **Les pools s'effondrent** : 30 minutes après l'ouverture, le prix médian est à ×0,02, et 43 % des tokens ne valent plus que 1 % de leur prix d'ouverture ou moins. Mais le pic médian est de ×1,65.
+- **« Objectif + stop suiveur » semble gagnant** (environ +35 % sur les deux périodes), mais seulement avec des hypothèses très favorables : achat au **tout premier trade** du pool, et stop exécuté exactement à son niveau.
+- **Ce résultat ne tient pas.** Si les chutes brutales sont vendues à 10 % du prix d'ouverture, et si l'achat se fait **10 % plus cher** que le premier trade, l'espérance de gain devient négative (−5 %). À +25 %, elle tombe à −17 %.
+- **Limite des données** : les pics sont estimés à partir des réserves du pool, que les ajouts de liquidité faussent. Réserves et prix ne concordent que sur 31 % des pools, donc les multiples sont plafonnés à ×5.
+
+**Conclusion** : il n'y a d'avantage que pour les bots qui achètent au premier trade.
+
+## 5 ter. Thèmes d'actualité (« narratives »)
+
+```bash
+.venv/bin/python -m rugtrack.narratives
+```
+
+Un mot est « en vague » quand il apparaît soudain dans les noms des nouveaux tokens : au moins 10 fois dans l'heure, et 10 fois plus que son rythme des 7 jours précédents. Le calcul n'utilise jamais d'information future.
+Résultats sur 926 840 lancements classiques, stables avant et après le 16 octobre :
+- **Les tokens « en vague » graduent moins souvent** : 1,3 % en début de vague, 0,7 % en fin de vague, contre 3,1 % hors vague. Ils montent aussi moins : 8 % atteignent ×1,5, contre 12 % hors vague.
+- **Beaucoup de vagues sont du spam de bots** (des milliers de lancements avec le même mot, que personne n'achète). Les vagues « organiques » (quantum, elon, kimchi…) font à peine mieux.
+- **Rugs et hausses vont ensemble.** Les créateurs sans rugs passés lancent des tokens qui ne bougent pas : 1 à 2 % atteignent ×1,5. Les tokens qui montent sont ceux des créateurs à risque. Le meilleur groupe reste celui des créateurs inconnus hors vague (5,6 % de graduation), mais 60 % de leurs tokens sont rug.
+
 ## 6. Simulation en argent fictif
 
 ```bash
