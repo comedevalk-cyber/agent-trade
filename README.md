@@ -187,6 +187,17 @@ L'onglet Simulation compare les stratégies côte à côte.
 
 L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour la deuxième stratégie). Les règles se modifient dans `STRATEGIES` ([rugtrack/paper.py](rugtrack/paper.py)).
 
+## 7. Analyse statistique et Monte-Carlo
+
+```bash
+.venv/bin/python -m rugtrack.montecarlo --strategy momentum --runs 10000
+```
+
+À partir des rendements par trade d'une simulation, le module calcule :
+- **l'intervalle de confiance à 95 % de l'espérance par trade.** C'est le théorème central limite : l'erreur type vaut σ/√n.
+- **le nombre de trades nécessaire** pour détecter une espérance donnée.
+- **un Monte-Carlo par bootstrap** : des milliers de suites de trades tirés au hasard parmi les trades observés, en réinvestissant 10 % du capital à chaque trade. On en tire la distribution du capital final, la probabilité de finir gagnant et celle de perdre la moitié du capital.
+
 ## Limites connues
 
 - **Rotation des wallets** : les ruggers sérieux changent de wallet à chaque lancement. L'étape
