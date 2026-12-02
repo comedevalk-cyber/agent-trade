@@ -21,7 +21,10 @@ quand le volume des 5 dernières minutes vaut au moins 3 fois la moyenne par 5 m
 avec au moins 5 k$ échangés en 5 min et un prix en hausse sur 5 min ; token d'au moins 30 min ;
 stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
 
-Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume] [--interval 15]   (Ctrl+C pour arrêter)
+Stratégie « suiveur » : exactement les entrées de « momentum », mais un stop suiveur activé dès x1,2
+avec un recul de 15 % (au lieu de x1,5 et 25 %), pour mesurer ce seul changement en conditions réelles.
+
+Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -67,8 +70,10 @@ class PaperCfg:
 STRATEGIES = {
     "momentum": PaperCfg(),
     "volume": PaperCfg(entry="volume", min_age_h=0.5, stop=0.15, trail_arm=1.2, trail_drop=0.20, max_hold_h=6.0),
+    # Mêmes entrées que « momentum », seul le stop suiveur change : activé dès x1,2, recul de 15 %
+    "suiveur": PaperCfg(trail_arm=1.2, trail_drop=0.15),
 }
-LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume"}
+LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2"}
 
 
 def state_path(strategy: str) -> Path:

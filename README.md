@@ -181,7 +181,9 @@ La simulation part de 100 € fictifs et applique des règles précises aux prix
 - **Entrée** : le volume des 5 dernières minutes vaut au moins 3 fois la moyenne par tranche de 5 minutes de la dernière heure, avec au moins 5 k$ échangés et un prix en hausse sur 5 minutes. Le token a au moins 30 minutes.
 - **Sortie** : stop −15 %, stop suiveur −20 % une fois ×1,2 atteint, objectif ×2, ou 6 h maximum.
 
-L'onglet Simulation compare les deux stratégies côte à côte.
+**Troisième stratégie, « suiveur »** (`--strategy suiveur`). Elle reprend exactement les entrées de la première, avec un seul changement : le stop suiveur s'active dès ×1,2, avec un recul de 15 % (au lieu de ×1,5 et 25 %). Elle mesure ce seul changement avec les vraies trajectoires de prix.
+
+L'onglet Simulation compare les stratégies côte à côte.
 
 L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour la deuxième stratégie). Les règles se modifient dans `STRATEGIES` ([rugtrack/paper.py](rugtrack/paper.py)).
 

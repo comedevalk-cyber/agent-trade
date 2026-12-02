@@ -117,3 +117,18 @@ def test_volume_strategy_tighter_exits():
 def test_state_files_are_separate():
     assert state_path("momentum").name == "paper.json"
     assert state_path("volume").name == "paper_volume.json"
+
+
+def test_earlier_trailing_strategy():
+    cfg = STRATEGIES["suiveur"]
+    assert state_path("suiveur").name == "paper_suiveur.json"
+    s = new_state(cfg, 0)
+    step(s, {"A": row("A", 1.0)}, 0, cfg)
+    step(s, {"A": row("A", 1.25)}, 15, cfg)      # x1,25 : stop suiveur activé
+    step(s, {"A": row("A", 1.05)}, 30, cfg)      # -16 % depuis le pic
+    assert s["closed"][0]["reason"] == "stop suiveur" and s["closed"][0]["pnl"] > 0
+    # avec la stratégie d'origine, le même parcours ne déclenche rien
+    s2 = new_state(CFG, 0)
+    for t, px in ((0, 1.0), (15, 1.25), (30, 1.05)):
+        step(s2, {"A": row("A", px)}, t, CFG)
+    assert s2["closed"] == []
