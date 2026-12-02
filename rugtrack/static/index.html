@@ -72,6 +72,7 @@ a { color: var(--accent); }
     <button data-tab="overview" class="on">Vue d'ensemble</button>
     <button data-tab="market">Marché</button>
     <button data-tab="paper">Simulation</button>
+    <button data-tab="research">Recherche</button>
     <button data-tab="meme">Memecoins</button>
     <button data-tab="btc">Bitcoin</button>
     <button data-tab="strat">Stratégies</button>
@@ -156,6 +157,33 @@ a { color: var(--accent); }
   <div class="card strat"><h2>Règles</h2>
     <ul id="p-rules"></ul>
   </div>
+</section>
+
+<!-- RECHERCHE -->
+<section id="research">
+  <p class="note">Agent de recherche multi-crypto : il récupère chaque jour les cryptos les plus échangées sur Kraken, teste
+    des familles de modèles (tendance, momentum, cassure, retour à la moyenne, momentum relatif, apprentissage automatique),
+    choisit chaque réglage sur la 1re moitié de l'historique et le juge sur la 2e, frais compris, puis compare au hasard
+    par Monte-Carlo. Ce n'est pas un conseil d'investissement.</p>
+  <div class="grid">
+    <div class="card kpi"><div class="l">Cryptos analysées</div><div class="v" id="r-n">…</div></div>
+    <div class="card kpi"><div class="l">Période de test</div><div class="v" id="r-period" style="font-size:16px">…</div></div>
+    <div class="card kpi"><div class="l">Référence (toutes, gardées)</div><div class="v" id="r-bench">…</div></div>
+    <div class="card kpi"><div class="l">Seuil du hasard (Sharpe)</div><div class="v" id="r-null">…</div></div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>Agent <span id="r-pill" class="pill">…</span></h2>
+      <p style="margin:0 0 10px"><button class="act primary" id="r-start">Démarrer (1 passage par jour)</button>
+        <button class="act" id="r-stop">Arrêter</button></p>
+      <pre id="r-log"></pre>
+    </div>
+    <div class="card"><h2>Période de test : capital (1 = départ)</h2><div id="r-chart"><p class="muted">Pas encore de rapport.</p></div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px"><h2>Meilleur réglage de chaque famille</h2><div class="scroll"><table id="r-fam"></table></div>
+    <p class="muted" style="margin:10px 0 0;font-size:12px">Sharpe = rendement rapporté au risque, annualisé. « Bat le hasard » : le Sharpe
+      d'apprentissage dépasse ce que des positions décalées au hasard atteignent dans 95 % des cas, en testant autant de modèles.</p></div>
+  <div class="card"><h2>Tous les réglages (25 meilleurs sur l'apprentissage)</h2><div class="scroll"><table id="r-all"></table></div></div>
 </section>
 
 <!-- MEMECOINS -->
@@ -553,6 +581,37 @@ $("#p-reset").onclick = async () => {
   await api("/api/paper/reset?strategy=" + paperStrategy, { method: "POST" }); refreshPaper();
 };
 
+async function refreshResearch() {
+  let d; try { d = await api("/api/research"); } catch (e) { return; }
+  $("#r-pill").className = "pill " + (d.running ? "on" : "off");
+  $("#r-pill").textContent = d.running ? "en marche (PID " + d.pid + ")" : "arrêté";
+  $("#r-log").textContent = (d.log || []).join("\n") || "(journal vide)";
+  const r = d.report; if (!r) return;
+  const day = ts => new Date(ts * 1000).toLocaleDateString("fr-FR");
+  $("#r-n").textContent = r.n_assets;
+  $("#r-period").textContent = day(r.split) + " → " + day(r.period[1]);
+  $("#r-bench").innerHTML = `<span class="${cls(r.benchmark.test.total)}">${fmtP(r.benchmark.test.total)}</span>`;
+  $("#r-null").textContent = r.null_threshold == null ? "—" : fmtN(r.null_threshold, 2);
+  const row = (f, i) => `<tr><td>${esc(f.family)}</td><td>${esc(f.setting)}</td><td class="n">${fmtN(f.train.sharpe, 2)}</td>
+    <td class="n">${fmtN(f.test.sharpe, 2)}</td><td class="n ${cls(f.test.total)}">${fmtP(f.test.total)}</td><td class="n neg">${fmtP(f.test.max_dd)}</td>
+    <td>${f.beats_chance ? '<span class="pill on">bat le hasard</span>' : '<span class="muted">non</span>'}</td></tr>`;
+  const head = "<tr><th>Famille</th><th>Réglage</th><th class=n>Sharpe apprentissage</th><th class=n>Sharpe test</th><th class=n>Rendement test</th><th class=n>Baisse max test</th><th>Bat le hasard</th></tr>";
+  $("#r-fam").innerHTML = head + `<tr><td><b>Référence</b></td><td>toutes les cryptos, parts égales, gardées</td><td class="n">${fmtN(r.benchmark.train.sharpe, 2)}</td>
+    <td class="n">${fmtN(r.benchmark.test.sharpe, 2)}</td><td class="n ${cls(r.benchmark.test.total)}">${fmtP(r.benchmark.test.total)}</td><td class="n neg">${fmtP(r.benchmark.test.max_dd)}</td><td></td></tr>` +
+    (r.btc ? `<tr><td><b>Bitcoin seul</b></td><td>gardé</td><td class="n">${fmtN(r.btc.train.sharpe, 2)}</td><td class="n">${fmtN(r.btc.test.sharpe, 2)}</td>
+    <td class="n ${cls(r.btc.test.total)}">${fmtP(r.btc.test.total)}</td><td class="n neg">${fmtP(r.btc.test.max_dd)}</td><td></td></tr>` : "") +
+    r.families.map(row).join("");
+  $("#r-all").innerHTML = head + r.all.map(f => row({ ...f, beats_chance: r.null_threshold != null && f.train.sharpe > r.null_threshold })).join("");
+  const colors = [css("--s1"), css("--s2"), css("--s3"), css("--s4"), css("--s5")];
+  const step = 3 * 86400, t0 = r.split;
+  const pts = eq => eq.map((v, i) => [t0 + i * step, v]);
+  lineChart($("#r-chart"), [{ label: "Référence", color: css("--s6"), points: pts(r.benchmark.equity_test), dash: true },
+    ...r.families.slice(0, 5).map((f, i) => ({ label: f.family, color: colors[i], points: pts(f.equity_test) }))],
+    { h: 260, yfmt: v => fmtN(v, 2), baseline: 1 });
+}
+$("#r-start").onclick = async () => { await api("/api/research/start", { method: "POST" }); setTimeout(refreshResearch, 3000); };
+$("#r-stop").onclick = async () => { await api("/api/research/stop", { method: "POST" }); setTimeout(refreshResearch, 1500); };
+
 function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR"); }
 async function refreshAll() { await Promise.allSettled([refreshStatus(), refreshTokens(), refreshCreators()]); }
 tick(); setInterval(tick, 1000);
@@ -560,6 +619,7 @@ refreshAll(); setInterval(refreshAll, 10000);
 refreshBtc(); setInterval(refreshBtc, 300000);
 refreshMarket(); setInterval(refreshMarket, 60000);
 refreshPaper(); setInterval(refreshPaper, 15000);
+refreshResearch(); setInterval(refreshResearch, 30000);
 </script>
 </body>
 </html>

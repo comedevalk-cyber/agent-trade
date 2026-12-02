@@ -68,6 +68,7 @@ class PaperCfg:
     min_age_min: float = 10.0       # anti-rug : âge minimal depuis la création (minutes)
     min_bond_min: float = 10.0      # anti-rug : temps minimal entre création et graduation (minutes)
     min_vol24: float = 50_000.0     # anti-rug : volume minimal sur 24 h ($)
+    min_fee_per_50k: float = 0.0    # anti-rug : SOL de frais payés pour 50 k$ de volume (0 = critère inactif)
 
 
 STRATEGIES = {
@@ -78,10 +79,10 @@ STRATEGIES = {
     "suiveur": PaperCfg(trail_arm=1.2, trail_drop=0.15, max_positions=20, position_frac=0.05),
 }
 # Critères proposés pour éviter les rugs : token d'au moins 10 min, graduation après au moins 10 min,
-# au moins 50 k$ de volume ; sorties de « suiveur ». Le critère des frais (1 SOL de frais pour 50 k$ de
-# volume) n'est pas appliqué : aucune source gratuite ne fournit les frais payés par les traders.
+# au moins 50 k$ de volume, au moins 1 SOL de frais payés pour 50 k$ de volume (lus sur la blockchain,
+# cf. fees.py ; clé Helius conseillée) ; sorties de « suiveur ».
 STRATEGIES["antirug"] = PaperCfg(entry="antirug", min_age_h=0.0, trail_arm=1.2, trail_drop=0.15,
-                                 max_positions=20, position_frac=0.05)
+                                 max_positions=20, position_frac=0.05, min_fee_per_50k=1.0)
 LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)",
           "antirug": "Anti-rug (10 min, 50 k$)"}
 
@@ -111,8 +112,13 @@ def eligible(r: dict, cfg: PaperCfg) -> bool:
         created, migrated, now = r.get("created_ts"), r.get("migrated_ts"), r.get("now")
         if created is None or migrated is None or now is None:
             return False          # token inconnu du collecteur : impossible de vérifier âge et graduation
-        return (now - created >= cfg.min_age_min * 60 and migrated - created >= cfg.min_bond_min * 60
-                and (r.get("vol24") or 0) >= cfg.min_vol24)
+        if not (now - created >= cfg.min_age_min * 60 and migrated - created >= cfg.min_bond_min * 60
+                and (r.get("vol24") or 0) >= cfg.min_vol24):
+            return False
+        if cfg.min_fee_per_50k > 0:
+            ratio = r.get("fee_per_50k")
+            return ratio is not None and ratio >= cfg.min_fee_per_50k
+        return True
     if cfg.entry == "volume":
         return ((r.get("vol5m") or 0) >= cfg.min_vol5m and spike(r) >= cfg.spike_ratio
                 and (r.get("chg5m") or 0) > cfg.min_chg5m)
@@ -180,7 +186,8 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
             "entry_spike": spike(r),
         }
         signal_txt = (f"volume 5 min x{spike(r):.1f}" if cfg.entry == "volume"
-                      else f"graduation en {(r['migrated_ts'] - r['created_ts']) / 60:.0f} min, volume {r['vol24']:,.0f} $"
+                      else f"graduation en {(r['migrated_ts'] - r['created_ts']) / 60:.0f} min, volume {r['vol24']:,.0f} $, "
+                           f"frais {r.get('fee_per_50k') or 0:.2f} SOL / 50 k$"
                       if cfg.entry == "antirug" else f"1 h {r['chg1h']:+.0f} %")
         events.append(f"ACHAT {r['symbol']} {size:.2f} € (liq {r['liq']:,.0f} $, {signal_txt})")
     state["equity"].append([now, round(equity(state), 4)])
@@ -233,6 +240,20 @@ def tick(path=STATE, strategy="momentum"):
         for a, r in rows.items():
             r["created_ts"], r["migrated_ts"] = times.get(a, (None, None))
             r["now"] = now
+        if cfg.min_fee_per_50k > 0:  # frais lus sur la blockchain, seulement pour les tokens qui passent le reste
+            from dataclasses import replace
+            from . import fees
+            pre = replace(cfg, min_fee_per_50k=0.0)
+            for a, r in rows.items():
+                if a in state["positions"] or not r.get("pair") or not r.get("sol_usd") or not eligible(r, pre):
+                    continue
+                try:
+                    m = fees.pool_fee_ratio(r["pair"], r["sol_usd"])
+                    r["fee_per_50k"] = m["fee_per_50k"]
+                    log.info("frais %s : %.2f SOL pour 50 k$ de volume (%d transactions)",
+                             r["symbol"], m["fee_per_50k"] or 0, m["transactions"])
+                except Exception as e:
+                    log.warning("frais de %s non mesurés : %s", r["symbol"], e)
     events = step(state, rows, time.time(), cfg)
     save(state, path)
     return state, events

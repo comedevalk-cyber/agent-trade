@@ -138,9 +138,9 @@ def test_earlier_trailing_strategy():
 ANTI = STRATEGIES["antirug"]
 
 
-def arow(addr, created, migrated, now, vol24=80_000):
+def arow(addr, created, migrated, now, vol24=80_000, fee_per_50k=2.0):
     r = row(addr, 1.0, vol24=vol24, mcap=400_000)
-    r.update(created_ts=created, migrated_ts=migrated, now=now)
+    r.update(created_ts=created, migrated_ts=migrated, now=now, fee_per_50k=fee_per_50k)
     return r
 
 
@@ -151,3 +151,13 @@ def test_antirug_entry_rules():
     assert not eligible(arow("YOUNG", now - 300, now - 200, now), ANTI)       # moins de 10 min d'âge
     assert not eligible(arow("THIN", now - 3600, now - 1800, now, vol24=20_000), ANTI)   # volume < 50 k$
     assert not eligible(arow("UNKNOWN", None, None, now), ANTI)               # inconnu du collecteur
+
+
+def test_antirug_fee_criterion():
+    now = 10_000
+    r = arow("A", now - 3600, now - 1800, now, fee_per_50k=None)
+    assert not eligible(r, ANTI)                      # frais pas encore mesurés
+    r["fee_per_50k"] = 0.4
+    assert not eligible(r, ANTI)                      # 0,4 SOL pour 50 k$ : volume suspect (wash trading)
+    r["fee_per_50k"] = 1.5
+    assert eligible(r, ANTI)

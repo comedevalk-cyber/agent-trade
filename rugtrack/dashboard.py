@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 PID_FILE = DATA / "collector.pid"
 LOG_FILE = DATA / "collector.log"
+RESEARCH_PID = DATA / "research.pid"
+RESEARCH_LOG = DATA / "research.log"
+RESEARCH_REPORT = DATA / "research_report.json"
 PAPER_PID = DATA / "paper.pid"
 PAPER_LOG = DATA / "paper.log"
 STATIC = Path(__file__).resolve().parent / "static"
@@ -206,6 +209,22 @@ def api_paper_compare(qs):
     return out
 
 
+def api_research(qs):
+    pid = pid_alive(RESEARCH_PID)
+    report = json.loads(RESEARCH_REPORT.read_text()) if RESEARCH_REPORT.exists() else None
+    if report:
+        report["all"] = report["all"][:25]
+    return {"running": bool(pid), "pid": pid, "log": tail(RESEARCH_LOG), "report": report}
+
+
+def start_research(qs):
+    return start_process("rugtrack.research", RESEARCH_PID, RESEARCH_LOG, ["--loop"])
+
+
+def stop_research(qs):
+    return stop_process(RESEARCH_PID, signal.SIGTERM)
+
+
 def start_paper(qs):
     strategy = strategy_of(qs)
     pid_file, log_file, _ = paper_files(strategy)
@@ -235,6 +254,7 @@ ROUTES = {
     "/api/market": lambda qs: api_market(),
     "/api/paper": api_paper,
     "/api/paper/compare": api_paper_compare,
+    "/api/research": api_research,
 }
 
 
@@ -271,7 +291,8 @@ class Handler(BaseHTTPRequestHandler):
         actions = {"/api/collector/start": lambda qs: start_collector(),
                    "/api/collector/stop": lambda qs: stop_collector(),
                    "/api/paper/start": start_paper, "/api/paper/stop": stop_paper,
-                   "/api/paper/reset": reset_paper}
+                   "/api/paper/reset": reset_paper,
+                   "/api/research/start": start_research, "/api/research/stop": stop_research}
         u = urlparse(self.path)
         fn = actions.get(u.path)
         if not fn:

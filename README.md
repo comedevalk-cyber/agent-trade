@@ -222,6 +222,41 @@ Le module tire au hasard un million de stratégies : une plage sur 5 critères c
 
 **Conclusion** : la recherche exploite surtout une erreur de mesure des pics. Pour trancher, il faudrait les vrais prix trade par trade de chaque pool.
 
+## 9. Agent de recherche multi-crypto
+
+```bash
+.venv/bin/python -m rugtrack.research --assets 40          # un passage
+.venv/bin/python -m rugtrack.research --loop               # un passage par jour (ou bouton dans l'onglet Recherche)
+```
+
+L'agent récupère les 40 cryptos cotées en USD les plus échangées sur Kraken (API publique, environ 720 jours de bougies journalières). Il teste 7 familles de modèles, avec plusieurs réglages chacune :
+- tendance ;
+- croisement de moyennes ;
+- momentum ;
+- cassure ;
+- retour à la moyenne (RSI) ;
+- momentum relatif (les K meilleures cryptos de la semaine) ;
+- régression logistique ré-entraînée chaque mois sur le passé seulement.
+
+Garde-fous :
+- chaque modèle décide à la clôture et prend position le lendemain ;
+- frais Kraken et slippage de 0,31 % par changement de position ;
+- réglage choisi sur la 1re moitié de l'historique, jugé sur la 2e ;
+- Monte-Carlo : les positions sont décalées au hasard dans le temps, pour mesurer le meilleur Sharpe que le hasard atteint en testant autant de modèles.
+
+Le rapport (`data/research_report.json`) alimente l'onglet **Recherche**.
+
+Limites :
+- les 40 cryptos sont choisies selon leur volume **actuel**. C'est un biais du survivant : les cryptos disparues ne sont pas testées ;
+- l'historique est court (environ 2 ans) ;
+- un seul découpage apprentissage / test.
+
+## 10. Critère des frais via la blockchain
+
+[rugtrack/fees.py](rugtrack/fees.py) lit les dernières transactions d'un pool PumpSwap sur Solana. Il additionne les frais (frais de transaction, priorité, pourboires Jito) et le volume (variation de la réserve de SOL du pool), pour calculer les SOL de frais payés pour 50 k$ de volume. La stratégie anti-rug exige au moins 1 SOL.
+
+Mettez une clé Helius gratuite dans `HELIUS_API_KEY`. Sans clé, le RPC public est utilisé, mais il est très lent (environ 15 s par transaction).
+
 ## Limites connues
 
 - **Rotation des wallets** : les ruggers sérieux changent de wallet à chaque lancement. L'étape

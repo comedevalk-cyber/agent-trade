@@ -62,7 +62,10 @@ def token_rows(addresses, boosts=None, origin=None) -> dict[str, dict]:
         tx = (p.get("txns") or {}).get("h24") or {}
         r = {
             "symbol": p["baseToken"].get("symbol"), "name": p["baseToken"].get("name"), "address": a,
-            "url": p.get("url"), "dex": p.get("dexId"),
+            "url": p.get("url"), "dex": p.get("dexId"), "pair": p.get("pairAddress"),
+            "sol_usd": (float(p["priceUsd"]) / float(p["priceNative"])
+                        if p.get("priceUsd") and p.get("priceNative") and float(p["priceNative"]) > 0
+                        and (p.get("quoteToken") or {}).get("symbol") == "SOL" else None),
             "price": float(p["priceUsd"]) if p.get("priceUsd") else None,
             "mcap": p.get("marketCap") or p.get("fdv"),
             "liq": (p.get("liquidity") or {}).get("usd"),
