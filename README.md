@@ -198,6 +198,19 @@ L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour
 - **le nombre de trades nécessaire** pour détecter une espérance donnée.
 - **un Monte-Carlo par bootstrap** : des milliers de suites de trades tirés au hasard parmi les trades observés, en réinvestissant 10 % du capital à chaque trade. On en tire la distribution du capital final, la probabilité de finir gagnant et celle de perdre la moitié du capital.
 
+## 8. Recherche d'un million de stratégies
+
+```bash
+.venv/bin/python -m rugtrack.strategy_search --n 1000000 --null-runs 20
+```
+
+Le module tire au hasard un million de stratégies : une plage sur 5 critères connus à l'achat, combinée à l'une des 12 sorties possibles. Il les évalue sur 31 418 pools après graduation, avec des hypothèses réalistes (achat 10 % au-dessus du premier trade, chutes brutales comptées).
+- **Garde-fous** : le classement se fait sur la période avant le 16 octobre, et le jugement sur celle d'après. Un Monte-Carlo « sans signal » (rendements mélangés, 20 recherches) mesure ce que le hasard seul produit.
+- **Résultat brut** : les meilleures stratégies (« objectif ×3 + stop suiveur ») tiennent sur la période de test (+20 à +60 %) et battent le hasard (+24 à +32 %).
+- **Mais le contrôle de mesure les invalide.** Leurs filtres sélectionnent des pools où la mesure par les réserves est la moins fiable (11 % de pools fiables). Il ne reste que 4 à 9 pools fiables par stratégie, et les mêmes tokens gardés 30 minutes au prix réel font **pire** que la moyenne (−40 à −53 %, contre −36 %).
+
+**Conclusion** : la recherche exploite surtout une erreur de mesure des pics. Pour trancher, il faudrait les vrais prix trade par trade de chaque pool.
+
 ## Limites connues
 
 - **Rotation des wallets** : les ruggers sérieux changent de wallet à chaque lancement. L'étape
