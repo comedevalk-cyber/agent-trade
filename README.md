@@ -202,7 +202,7 @@ Sur l'historique, une graduation après au moins 10 minutes réduit nettement le
   - stop de sécurité à −30 %, et vente des tokens morts.
 - **Sécurité** : les noms de tokens sont nettoyés, et le prompt demande de ne jamais obéir à un texte qui s'y trouverait.
 - **En cas de refus du modèle** : repli automatique côté serveur (`fallbacks: "default"`), et aucun trade en cas d'échec.
-- **Identifiants** : `ANTHROPIC_API_KEY` dans l'environnement qui lance l'interface ou la simulation.
+- **Clé** : ajoutez la ligne `ANTHROPIC_API_KEY=...` dans le fichier `.env` à la racine du projet (ignoré par git). Elle est relue à chaque décision, sans redémarrage. Une variable d'environnement du même nom est prioritaire.
 - **Coût indicatif** : environ 0,03 à 0,05 $ par décision, soit 10 à 15 $ par jour à une décision toutes les 5 minutes. Le coût réel est affiché dans l'onglet.
 
 L'onglet Simulation compare les stratégies côte à côte.
@@ -266,7 +266,7 @@ Limites :
 
 [rugtrack/fees.py](rugtrack/fees.py) lit les dernières transactions d'un pool PumpSwap sur Solana. Il additionne les frais (frais de transaction, priorité, pourboires Jito) et le volume (variation de la réserve de SOL du pool), pour calculer les SOL de frais payés pour 50 k$ de volume. La stratégie anti-rug exige au moins 1 SOL.
 
-Mettez une clé Helius gratuite dans `HELIUS_API_KEY`. Sans clé, le RPC public est utilisé, mais il est très lent (environ 15 s par transaction).
+Mettez une clé Helius gratuite dans `HELIUS_API_KEY`, dans l'environnement ou dans le fichier `.env`. Sans clé, le RPC public est utilisé, mais il est très lent (environ 15 s par transaction).
 
 ## Limites connues
 

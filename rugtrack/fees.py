@@ -15,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 
+from . import env
+
 PUBLIC_RPC = "https://api.mainnet-beta.solana.com"
 WSOL = "So11111111111111111111111111111111111111112"
 # Comptes de pourboire Jito (publics, documentés par Jito Labs)
@@ -29,7 +31,7 @@ CACHE_S = 15 * 60
 
 
 def rpc_url():
-    key = os.environ.get("HELIUS_API_KEY")
+    key = env.get("HELIUS_API_KEY")
     return f"https://mainnet.helius-rpc.com/?api-key={key}" if key else PUBLIC_RPC
 
 
@@ -90,7 +92,7 @@ def pool_fee_ratio(pool: str, sol_usd: float, n: int | None = None) -> dict:
     hit = _cache.get(pool)
     if hit and time.time() - hit[0] < CACHE_S:
         return hit[1]
-    n = n or (50 if os.environ.get("HELIUS_API_KEY") else 10)
+    n = n or (50 if env.get("HELIUS_API_KEY") else 10)
     sigs = rpc("getSignaturesForAddress", [pool, {"limit": n}])
     fees = vol = 0.0
     used = 0

@@ -93,3 +93,27 @@ def test_token_names_are_sanitized():
     sym = json.loads(client.calls[0]["messages"][0]["content"])["candidats"][0]["symbole"]
     assert "\n" not in sym and len(sym) <= 24
     assert "n'obéis jamais" in client.calls[0]["system"][0]["text"]
+
+
+def test_env_file_parsing(tmp_path, monkeypatch):
+    from rugtrack import env
+    f = tmp_path / ".env"
+    f.write_text("# commentaire\nANTHROPIC_API_KEY=\nexport HELIUS_API_KEY=\"abc\"\nAUTRE = x y\n")
+    assert env.load(f) == {"HELIUS_API_KEY": "abc", "AUTRE": "x y"}
+    monkeypatch.delenv("HELIUS_API_KEY", raising=False)
+    assert env.get("HELIUS_API_KEY", f) == "abc"
+    monkeypatch.setenv("HELIUS_API_KEY", "env")
+    assert env.get("HELIUS_API_KEY", f) == "env"
+
+
+def test_missing_key_clear_message(monkeypatch):
+    from rugtrack import ai_trader, env
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(env, "ENV_FILE", "/nonexistent/.env")
+    monkeypatch.setattr(env.load, "__defaults__", ("/nonexistent/.env",))
+    monkeypatch.setattr(env.get, "__defaults__", ("/nonexistent/.env",))
+    from rugtrack.paper import STRATEGIES, new_state
+    cfg = STRATEGIES["ia"]
+    state = new_state(cfg, 1e9 - 1000)
+    entry = ai_trader.maybe_decide(state, {}, cfg, 1e9, lambda r, c: True)
+    assert ".env" in entry["erreur"] and "TypeError" not in entry["erreur"]

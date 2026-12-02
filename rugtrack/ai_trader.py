@@ -8,7 +8,7 @@ DANS les garde-fous : taille par position plafonnée, nombre de positions maximu
 sortie forcée d'un token « mort ». Claude ne peut pas acheter un token absent de la liste fournie.
 
 Modèle : Claude Opus 5.5 (`claude-opus-5-5`), effort « medium », repli automatique côté serveur en cas
-de refus (`fallbacks: "default"`). Identifiants : ANTHROPIC_API_KEY, ou un profil `ant auth login`.
+de refus (`fallbacks: "default"`). Clé : ANTHROPIC_API_KEY, dans l'environnement ou dans le fichier .env (voir env.py).
 Coût indicatif : environ 0,03 à 0,05 $ par décision (environ 10 à 15 $ par jour à une décision toutes
 les 5 minutes) ; le coût réel, lu dans les réponses de l'API, est cumulé dans l'état de la simulation.
 """
@@ -101,10 +101,21 @@ def snapshot(state, rows, cfg, now, eligible):
     }
 
 
+class MissingKey(Exception):
+    def __str__(self):
+        return ("Clé API Anthropic absente : ajoute la ligne ANTHROPIC_API_KEY=... dans le fichier .env "
+                "à la racine du projet (prise en compte au prochain intervalle, sans redémarrage).")
+
+
 def ask_claude(snap, client=None):
     """Un appel à Claude ; renvoie (décision, coût en $, infos d'usage). Décision vide en cas de refus."""
-    import anthropic
-    client = client or anthropic.Anthropic()
+    if client is None:
+        import anthropic
+        from . import env
+        key = env.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise MissingKey()
+        client = anthropic.Anthropic(api_key=key)
     resp = client.beta.messages.create(
         model=MODEL,
         max_tokens=8000,
@@ -156,7 +167,8 @@ def maybe_decide(state, rows, cfg, now, eligible, client=None):
     try:
         decision, cost, usage = ask_claude(snap, client)
     except Exception as e:    # pas de clé, réseau, limite de débit : on réessaiera au prochain intervalle
-        entry = {"t": now, "erreur": f"{type(e).__name__}: {e}"[:300]}
+        msg = str(e) if isinstance(e, MissingKey) else f"{type(e).__name__}: {e}"
+        entry = {"t": now, "erreur": msg[:300]}
         state.setdefault("ai_log", []).append(entry)
         log.warning("décision IA impossible : %s", entry["erreur"])
         return entry
