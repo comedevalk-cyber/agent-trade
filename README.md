@@ -183,6 +183,17 @@ La simulation part de 100 € fictifs et applique des règles précises aux prix
 
 **Troisième stratégie, « suiveur »** (`--strategy suiveur`). Elle reprend exactement les entrées de la première, avec deux changements : le stop suiveur s'active dès ×1,2, avec un recul de 15 % (au lieu de ×1,5 et 25 %), et elle prend 20 positions de 5 % (au lieu de 10 positions de 10 %).
 
+**Quatrième stratégie, « anti-rug »** (`--strategy antirug`). Les critères sont choisis pour éviter les rugs :
+- le token existe depuis au moins 10 minutes ;
+- il a gradué au moins 10 minutes après sa création ;
+- il a au moins 50 k$ de volume sur 24 h.
+
+L'âge et le temps avant graduation sont mesurés par notre collecteur, qui s'abonne gratuitement aux graduations sur PumpPortal. Seuls les tokens créés pendant que le collecteur tourne sont donc éligibles. Les sorties sont celles de « suiveur ».
+
+Le critère « 1 SOL de frais pour 50 k$ de volume » n'est pas appliqué, faute de source gratuite pour les frais payés par les traders.
+
+Sur l'historique, une graduation après au moins 10 minutes réduit nettement les effondrements dans les 30 minutes qui suivent : 20 à 44 % de tokens morts, contre 57 à 71 % pour les graduations plus rapides. Le prix médian 30 minutes après reste toutefois sous le prix d'ouverture.
+
 L'onglet Simulation compare les stratégies côte à côte.
 
 L'état est enregistré dans `data/paper.json` (et `data/paper_volume.json` pour la deuxième stratégie). Les règles se modifient dans `STRATEGIES` ([rugtrack/paper.py](rugtrack/paper.py)).

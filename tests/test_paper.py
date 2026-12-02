@@ -132,3 +132,22 @@ def test_earlier_trailing_strategy():
     for t, px in ((0, 1.0), (15, 1.25), (30, 1.05)):
         step(s2, {"A": row("A", px)}, t, CFG)
     assert s2["closed"] == []
+
+
+# --- stratégie « anti-rug » (critères : 10 min d'âge, graduation après 10 min, 50 k$ de volume) ---
+ANTI = STRATEGIES["antirug"]
+
+
+def arow(addr, created, migrated, now, vol24=80_000):
+    r = row(addr, 1.0, vol24=vol24, mcap=400_000)
+    r.update(created_ts=created, migrated_ts=migrated, now=now)
+    return r
+
+
+def test_antirug_entry_rules():
+    now = 10_000
+    assert eligible(arow("OK", now - 3600, now - 1800, now), ANTI)            # 30 min avant graduation
+    assert not eligible(arow("FAST", now - 3600, now - 3590, now), ANTI)      # graduation en 10 s
+    assert not eligible(arow("YOUNG", now - 300, now - 200, now), ANTI)       # moins de 10 min d'âge
+    assert not eligible(arow("THIN", now - 3600, now - 1800, now, vol24=20_000), ANTI)   # volume < 50 k$
+    assert not eligible(arow("UNKNOWN", None, None, now), ANTI)               # inconnu du collecteur

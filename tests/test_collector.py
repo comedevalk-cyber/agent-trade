@@ -81,3 +81,11 @@ def test_survivors_skip_tokens_with_short_tracking(tmp_path):
     trades = load_trades(c.con, "S")
     t, why = select(tok, trades, label_token(tok, trades), [], SurvCfg())
     assert t is None and why == "suivi trop court"
+
+
+def test_migration_event_records_graduation_time(tmp_path):
+    c = make(tmp_path)
+    create(c, "G", "dev1", 0)
+    c.handle({"txType": "migrate", "mint": "G", "signature": "m1", "pool": "pump-amm"}, 900)
+    assert c.con.execute("SELECT migrated_ts FROM tokens WHERE mint='G'").fetchone()[0] == 900
+    assert c.n_migrations == 1

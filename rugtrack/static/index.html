@@ -128,7 +128,8 @@ a { color: var(--accent); }
     <p style="margin:10px 0 0"><span class="muted" style="font-size:12px">Stratégie affichée ci-dessous :</span>
       <button class="act" data-strat="momentum">Hausse sur 1 h</button>
       <button class="act" data-strat="volume">Pic de volume</button>
-      <button class="act" data-strat="suiveur">Hausse 1 h + suiveur x1,2 (20 pos.)</button></p>
+      <button class="act" data-strat="suiveur">Hausse 1 h + suiveur x1,2 (20 pos.)</button>
+      <button class="act" data-strat="antirug">Anti-rug (10 min, 50 k$)</button></p>
   </div>
   <div class="grid">
     <div class="card kpi"><div class="l">Capital fictif</div><div class="v" id="p-eq">…</div></div>
@@ -533,7 +534,9 @@ async function refreshPaper() {
 
 }
 function rulesHtml(c) {
-  const entry = c.entry === "volume"
+  const entry = c.entry === "antirug"
+    ? `Entrée (anti-rug) : token créé depuis au moins ${c.min_age_min} min, gradué au moins ${c.min_bond_min} min après sa création (mesuré par notre collecteur), au moins ${fmtN(c.min_vol24 / 1000)} k$ de volume sur 24 h ; pool d'au moins ${fmtN(c.min_liq / 1000)} k$, pas « mort ». Critère des frais non appliqué (pas de source gratuite).`
+    : c.entry === "volume"
     ? `Entrée : volume des 5 dernières minutes au moins ${c.spike_ratio}× la moyenne par 5 min de la dernière heure, au moins ${fmtN(c.min_vol5m / 1000)} k$ échangés en 5 min, prix en hausse sur 5 min ; pool d'au moins ${fmtN(c.min_liq / 1000)} k$ (≥ ${fmtN(c.min_liq_ratio * 100)} % du mcap), token de ${c.min_age_h} h à ${c.max_age_h} h, pas « mort ». Les plus gros pics d'abord.`
     : `Entrée : token avec un pool d'au moins ${fmtN(c.min_liq / 1000)} k$ de liquidité (≥ ${fmtN(c.min_liq_ratio * 100)} % du mcap), âgé de ${c.min_age_h} h à ${c.max_age_h} h, en hausse sur 1 h, sans signal « mort » ni « volume suspect ». Les plus fortes hausses d'abord.`;
   return [

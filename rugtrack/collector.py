@@ -45,6 +45,7 @@ class Collector:
         self.state: dict[str, dict] = {}  # mint -> suivi en cours
         self.n_tokens = self.n_trades = self.n_kept = self.n_dropped = 0
         self.n_billed = 0  # messages de trades reçus (facturés avec une clé)
+        self.n_migrations = 0
         self.warned = False
 
     @property
@@ -56,6 +57,10 @@ class Collector:
         tx = msg.get("txType")
         mint = msg.get("mint")
         if not tx or not mint:
+            return []
+        if tx == "migrate":  # graduation vers PumpSwap (flux gratuit subscribeMigration)
+            db.set_migrated(self.con, mint, now)
+            self.n_migrations += 1
             return []
         trade = {
             "signature": msg.get("signature") or f"{mint}:{now}",
@@ -132,6 +137,7 @@ class Collector:
                 async with websockets.connect(url, ping_interval=20, max_size=2**22) as ws:
                     log.info("connecté à %s", WS_URL)
                     await ws.send(json.dumps({"method": "subscribeNewToken"}))
+                    await ws.send(json.dumps({"method": "subscribeMigration"}))
                     if self.watching:  # reconnexion : on se réabonne
                         await ws.send(json.dumps({"method": "subscribeTokenTrade",
                                                   "keys": list(self.watching)}))
@@ -165,8 +171,8 @@ class Collector:
                     await ws.send(json.dumps({"method": "unsubscribeTokenTrade", "keys": gone}))
                 last_flush = now
             if now - last_report > 60:
-                log.info("tokens=%d trades=%d suivis=%d gardés=%d écartés=%d coût estimé=%.4f SOL",
-                         self.n_tokens, self.n_trades, len(self.state), self.n_kept, self.n_dropped,
+                log.info("tokens=%d graduations=%d trades=%d suivis=%d gardés=%d écartés=%d coût estimé=%.4f SOL",
+                         self.n_tokens, self.n_migrations, self.n_trades, len(self.state), self.n_kept, self.n_dropped,
                          self.n_billed * COST_PER_MSG)
                 last_report = now
 

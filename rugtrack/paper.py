@@ -24,7 +24,7 @@ stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
 Stratégie « suiveur » : exactement les entrées de « momentum », mais un stop suiveur activé dès x1,2
 avec un recul de 15 % (au lieu de x1,5 et 25 %), et 20 positions de 5 % (au lieu de 10 de 10 %).
 
-Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur] [--interval 15]   (Ctrl+C pour arrêter)
+Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur|antirug] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -65,6 +65,9 @@ class PaperCfg:
     spike_ratio: float = 3.0       # volume 5 min >= spike_ratio x moyenne par 5 min de la dernière heure
     min_vol5m: float = 5_000.0
     min_chg5m: float = 0.0
+    min_age_min: float = 10.0       # anti-rug : âge minimal depuis la création (minutes)
+    min_bond_min: float = 10.0      # anti-rug : temps minimal entre création et graduation (minutes)
+    min_vol24: float = 50_000.0     # anti-rug : volume minimal sur 24 h ($)
 
 
 STRATEGIES = {
@@ -74,7 +77,13 @@ STRATEGIES = {
     # et 20 positions de 5 % au lieu de 10 positions de 10 %
     "suiveur": PaperCfg(trail_arm=1.2, trail_drop=0.15, max_positions=20, position_frac=0.05),
 }
-LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)"}
+# Critères proposés pour éviter les rugs : token d'au moins 10 min, graduation après au moins 10 min,
+# au moins 50 k$ de volume ; sorties de « suiveur ». Le critère des frais (1 SOL de frais pour 50 k$ de
+# volume) n'est pas appliqué : aucune source gratuite ne fournit les frais payés par les traders.
+STRATEGIES["antirug"] = PaperCfg(entry="antirug", min_age_h=0.0, trail_arm=1.2, trail_drop=0.15,
+                                 max_positions=20, position_frac=0.05)
+LABELS = {"momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)",
+          "antirug": "Anti-rug (10 min, 50 k$)"}
 
 
 def state_path(strategy: str) -> Path:
@@ -98,6 +107,12 @@ def eligible(r: dict, cfg: PaperCfg) -> bool:
         return False
     if not (liq >= cfg.min_liq and liq / mcap >= cfg.min_liq_ratio and cfg.min_age_h <= age <= cfg.max_age_h):
         return False
+    if cfg.entry == "antirug":
+        created, migrated, now = r.get("created_ts"), r.get("migrated_ts"), r.get("now")
+        if created is None or migrated is None or now is None:
+            return False          # token inconnu du collecteur : impossible de vérifier âge et graduation
+        return (now - created >= cfg.min_age_min * 60 and migrated - created >= cfg.min_bond_min * 60
+                and (r.get("vol24") or 0) >= cfg.min_vol24)
     if cfg.entry == "volume":
         return ((r.get("vol5m") or 0) >= cfg.min_vol5m and spike(r) >= cfg.spike_ratio
                 and (r.get("chg5m") or 0) > cfg.min_chg5m)
@@ -106,7 +121,11 @@ def eligible(r: dict, cfg: PaperCfg) -> bool:
 
 
 def rank_key(r: dict, cfg: PaperCfg) -> float:
-    return spike(r) if cfg.entry == "volume" else r["chg1h"]
+    if cfg.entry == "volume":
+        return spike(r)
+    if cfg.entry == "antirug":
+        return r.get("vol24") or 0
+    return r["chg1h"]
 
 
 def equity(state: dict) -> float:
@@ -161,7 +180,8 @@ def step(state: dict, rows: dict[str, dict], now: float, cfg: PaperCfg) -> list[
             "entry_spike": spike(r),
         }
         signal_txt = (f"volume 5 min x{spike(r):.1f}" if cfg.entry == "volume"
-                      else f"1 h {r['chg1h']:+.0f} %")
+                      else f"graduation en {(r['migrated_ts'] - r['created_ts']) / 60:.0f} min, volume {r['vol24']:,.0f} $"
+                      if cfg.entry == "antirug" else f"1 h {r['chg1h']:+.0f} %")
         events.append(f"ACHAT {r['symbol']} {size:.2f} € (liq {r['liq']:,.0f} $, {signal_txt})")
     state["equity"].append([now, round(equity(state), 4)])
     state["ticks"] += 1
@@ -204,6 +224,15 @@ def tick(path=STATE, strategy="momentum"):
     missing = [a for a in state["positions"] if a not in rows]
     if missing:  # positions sorties du relevé : on récupère quand même leur prix
         rows.update(market.token_rows(missing))
+    if cfg.entry == "antirug":  # âge et temps avant graduation, mesurés par notre collecteur
+        from . import db
+        con = db.connect()
+        times = db.token_times(con, rows)
+        con.close()
+        now = time.time()
+        for a, r in rows.items():
+            r["created_ts"], r["migrated_ts"] = times.get(a, (None, None))
+            r["now"] = now
     events = step(state, rows, time.time(), cfg)
     save(state, path)
     return state, events
