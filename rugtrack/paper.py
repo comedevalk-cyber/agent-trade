@@ -81,9 +81,9 @@ STRATEGIES = {
 }
 # Critères proposés pour éviter les rugs : token d'au moins 10 min, graduation après au moins 10 min,
 # au moins 50 k$ de volume, au moins 1 SOL de frais payés pour 50 k$ de volume (lus sur la blockchain,
-# cf. fees.py ; clé Helius conseillée) ; sorties de « suiveur ».
+# cf. fees.py ; clé Helius conseillée) ; sorties de « suiveur » ; 10 positions de 10 % du capital.
 STRATEGIES["antirug"] = PaperCfg(entry="antirug", min_age_h=0.0, trail_arm=1.2, trail_drop=0.15,
-                                 max_positions=20, position_frac=0.05, min_fee_per_50k=1.0)
+                                 max_positions=10, position_frac=0.10, min_fee_per_50k=1.0)
 # Trader IA : Claude choisit achats et ventes parmi les candidats (cf. ai_trader.py). Le code garde le stop
 # de sécurité à -30 % et la sortie des tokens morts ; pas d'objectif ni de stop suiveur imposés.
 STRATEGIES["ia"] = PaperCfg(entry="ai", min_age_h=0.0, tp=1e9, trail_arm=1e9, max_positions=10,

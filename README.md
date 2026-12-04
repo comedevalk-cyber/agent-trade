@@ -188,7 +188,7 @@ La simulation part de 100 € fictifs et applique des règles précises aux prix
 - il a gradué au moins 10 minutes après sa création ;
 - il a au moins 50 k$ de volume sur 24 h.
 
-L'âge et le temps avant graduation sont mesurés par notre collecteur, qui s'abonne gratuitement aux graduations sur PumpPortal. Seuls les tokens créés pendant que le collecteur tourne sont donc éligibles. Les sorties sont celles de « suiveur ».
+L'âge et le temps avant graduation sont mesurés par notre collecteur, qui s'abonne gratuitement aux graduations sur PumpPortal. Seuls les tokens créés pendant que le collecteur tourne sont donc éligibles. Les sorties sont celles de « suiveur ». Chaque achat engage 10 % du capital, avec 10 positions au plus.
 
 Le critère « 1 SOL de frais pour 50 k$ de volume » n'est pas appliqué, faute de source gratuite pour les frais payés par les traders.
 
