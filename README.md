@@ -194,7 +194,22 @@ Le critère « 1 SOL de frais pour 50 k$ de volume » n'est pas appliqué, faute
 
 Sur l'historique, une graduation après au moins 10 minutes réduit nettement les effondrements dans les 30 minutes qui suivent : 20 à 44 % de tokens morts, contre 57 à 71 % pour les graduations plus rapides. Le prix médian 30 minutes après reste toutefois sous le prix d'ouverture.
 
-**Cinquième stratégie, « IA (Claude) »** (`--strategy ia`, [rugtrack/ai_trader.py](rugtrack/ai_trader.py)) :
+**Backtest historique de l'anti-rug** (`python -m rugtrack.antirug_backtest`), sur 31 855 graduations, dont 4 477 anti-rug. Il reprend l'entrée (graduation après au moins 10 min, achat à l'ouverture du pool) et les sorties de la simulation. Le volume 24 h et les frais ne figurent pas dans les données, et les données s'arrêtent 30 min après la graduation. L'ordre exact des prix étant inconnu, il donne trois hypothèses :
+
+| Hypothèse | Anti-rug, par trade | Toutes graduations |
+|---|---|---|
+| Optimiste (pics tirés des réserves, peu crédibles) | +38 % | +41 % |
+| Pessimiste (tout effondrement vendu à 10 %) | **−10 %** | −32 % |
+| Prudente (prix réel à 30 min seulement) | **−21 %** | −28 % |
+
+- **Le filtre marche** : dans les hypothèses crédibles, l'anti-rug perd nettement moins qu'une sélection au hasard (Monte-Carlo, p < 0,001), sur les deux moitiés de la période.
+- **Mais il perd encore en moyenne** : entre −10 % et −21 % par trade, avec une médiane à −32 % (le stop). L'hypothèse optimiste n'est pas crédible : elle donne aussi 80 % de gagnants à un achat au hasard.
+- **Un seuil plus long aide, sur les deux moitiés** : à 30 min, −11 % (prudente) et +6 % (pessimiste) ; à 60 min, −7 % et +11 %. Plusieurs seuils ont été essayés : à confirmer en simulation avant d'y croire.
+- Acheter 10 % plus cher que l'ouverture coûte environ 5 points de plus par trade.
+
+**Cinquième stratégie, « anti-rug 30 min »** (`--strategy antirug30`). Elle est identique à l'anti-rug, mais exige au moins 30 minutes entre la création et la graduation, le seuil que le backtest donne meilleur sur les deux moitiés de la période. Elle tourne à côté de l'anti-rug pour vérifier ce résultat en conditions réelles. Elle fera moins de trades.
+
+**Sixième stratégie, « IA (Claude) »** (`--strategy ia`, [rugtrack/ai_trader.py](rugtrack/ai_trader.py)) :
 - **Le principe** : toutes les 5 minutes, Claude (Opus 5.5) reçoit un instantané JSON (capital, positions, derniers trades, jusqu'à 25 tokens candidats déjà filtrés). Il répond en JSON imposé par un schéma : achats avec une conviction de 1 à 3, ventes, et un commentaire.
 - **Les garde-fous restent dans le code** :
   - taille = conviction × 5 % du capital, 10 positions au plus ;

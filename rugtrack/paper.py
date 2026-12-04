@@ -24,7 +24,7 @@ stop -15 %, stop suiveur -20 % une fois x1,2 atteint, objectif x2, 6 h maximum.
 Stratégie « suiveur » : exactement les entrées de « momentum », mais un stop suiveur activé dès x1,2
 avec un recul de 15 % (au lieu de x1,5 et 25 %), et 20 positions de 5 % (au lieu de 10 de 10 %).
 
-Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur|antirug|ia] [--interval 15]   (Ctrl+C pour arrêter)
+Usage :  .venv/bin/python -m rugtrack.paper [--strategy momentum|volume|suiveur|antirug|antirug30|ia] [--interval 15]   (Ctrl+C pour arrêter)
          .venv/bin/python -m rugtrack.paper --once               (un seul passage)
 """
 import argparse
@@ -33,7 +33,7 @@ import logging
 import os
 import signal
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from . import market
@@ -84,12 +84,15 @@ STRATEGIES = {
 # cf. fees.py ; clé Helius conseillée) ; sorties de « suiveur » ; 10 positions de 10 % du capital.
 STRATEGIES["antirug"] = PaperCfg(entry="antirug", min_age_h=0.0, trail_arm=1.2, trail_drop=0.15,
                                  max_positions=10, position_frac=0.10, min_fee_per_50k=1.0)
+# Variante : graduation après au moins 30 min au lieu de 10 (le backtest historique, cf. antirug_backtest.py,
+# la donne meilleure sur les deux moitiés de la période ; à confirmer ici), le reste identique.
+STRATEGIES["antirug30"] = replace(STRATEGIES["antirug"], min_bond_min=30.0)
 # Trader IA : Claude choisit achats et ventes parmi les candidats (cf. ai_trader.py). Le code garde le stop
 # de sécurité à -30 % et la sortie des tokens morts ; pas d'objectif ni de stop suiveur imposés.
 STRATEGIES["ia"] = PaperCfg(entry="ai", min_age_h=0.0, tp=1e9, trail_arm=1e9, max_positions=10,
                             position_frac=0.05, ai_interval_s=300.0)
 LABELS = {"ia": "IA (Claude)", "momentum": "Hausse sur 1 h", "volume": "Pic de volume", "suiveur": "Hausse 1 h + suiveur x1,2 (20 pos.)",
-          "antirug": "Anti-rug (10 min, 50 k$)"}
+          "antirug": "Anti-rug (10 min, 50 k$)", "antirug30": "Anti-rug (30 min, 50 k$)"}
 
 
 def state_path(strategy: str) -> Path:
@@ -231,9 +234,14 @@ def summary(state: dict) -> dict:
 
 
 def load(path=STATE, cfg: PaperCfg | None = None) -> dict:
+    """État enregistré (capital, positions, trades). Si une configuration est donnée, elle remplace celle
+    enregistrée : une règle modifiée dans STRATEGIES s'applique dès le redémarrage, sans remise à zéro."""
     path = Path(path)
     if path.exists():
-        return json.loads(path.read_text())
+        state = json.loads(path.read_text())
+        if cfg is not None:
+            state["config"] = asdict(cfg)
+        return state
     return new_state(cfg or PaperCfg(), time.time())
 
 

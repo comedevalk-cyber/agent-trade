@@ -161,3 +161,23 @@ def test_antirug_fee_criterion():
     assert not eligible(r, ANTI)                      # 0,4 SOL pour 50 k$ : volume suspect (wash trading)
     r["fee_per_50k"] = 1.5
     assert eligible(r, ANTI)
+
+
+def test_antirug30_requires_30_min_before_graduation():
+    a30, now = STRATEGIES["antirug30"], 10_000
+    assert a30.min_bond_min == 30 and a30.position_frac == ANTI.position_frac and a30.entry == "antirug"
+    assert eligible(arow("SLOW", now - 7200, now - 7200 + 1900, now), a30)     # 31 min avant graduation
+    assert not eligible(arow("MID", now - 3600, now - 3600 + 1200, now), a30)  # 20 min : refusé ici
+    assert eligible(arow("MID", now - 3600, now - 3600 + 1200, now), ANTI)     # ... mais accepté à 10 min
+
+
+def test_load_applies_current_config(tmp_path):
+    from rugtrack.paper import load, new_state, save
+    path = tmp_path / "s.json"
+    old = new_state(STRATEGIES["suiveur"], 0.0)
+    old["cash"] = 42.0
+    del old["config"]["min_fee_per_50k"]                 # ancien fichier, sans les champs récents
+    save(old, path)
+    st = load(path, ANTI)
+    assert st["cash"] == 42.0                            # capital conservé
+    assert st["config"]["min_fee_per_50k"] == 1.0 and st["config"]["position_frac"] == 0.10
